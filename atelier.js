@@ -1,0 +1,175 @@
+/* Atelier : tout le calcul lourd, hors de la page pour que l'interface ne se fige jamais.
+   Tourne dans un Web Worker ; la page peut aussi l'appeler directement si les workers sont refusés.
+   Messages reçus :
+     {type:'dessin', W,H, couches, haut, ciel, dessin, brouillon, couleur}  photo -> dessin -> image
+     {type:'couleur', couleur, reduire}   même dessin, autres couleurs (vignettes et comparaison)
+     {type:'mer'}                         propose ciel, mer, sable et rochers
+   Le dessin (formes, traits) ne dépend jamais de l'ambiance : en changer ne touche que les couleurs. */
+if(typeof document==='undefined')importScripts('moteur.js','ciel.js');
+const Atelier=(()=>{
+const toile=(w,h)=>{if(typeof OffscreenCanvas!=='undefined')return new OffscreenCanvas(w,h);const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+const cx2=c=>c.getContext('2d',{willReadFrequently:true}),livrer=c=>c.transferToImageBitmap?c.transferToImageBitmap():c;
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),rng=a=>()=>(a=(a*16807)%2147483647)/2147483647;
+const lumi=(a,o)=>.3*a[o]+.59*a[o+1]+.11*a[o+2];
+
+let W=1,H=1,N=1,L={},art=null,C=null; // taille, couches (pixels RGBA), dessin en cours, couleurs demandées
+let plein=null,reduits={};
+
+/* ---------- préparer la photo ---------- */
+const flou=(a,r,n=1)=>Moteur.flou(a,W,H,r,n);
+function etiqueter(brut,r){ // masque 0/1 adouci
+  const a=new Float32Array(N);for(let p=0;p<N;p++)a[p]=brut[p];const b=flou(a,r,2),z=new Uint8Array(N);for(let p=0;p<N;p++)z[p]=b[p]>.5?1:0;return z}
+function reboucher(rgb,trou){ // bouche un trou en diffusant les couleurs voisines
+  const s=5,w=Math.ceil(W/s),h=Math.ceil(H/s),v=new Float32Array(w*h*3),m=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=Math.min(H-1,y*s+2)*W+Math.min(W-1,x*s+2);m[y*w+x]=trou[p];for(let c=0;c<3;c++)v[(y*w+x)*3+c]=trou[p]?-1:rgb[p*4+c]}
+  const voisins=i=>{const x=i%w;return[x?i-1:-1,x<w-1?i+1:-1,i-w,i+w]},todo=[];for(let i=0;i<w*h;i++)if(m[i])todo.push(i);
+  let rest=todo.slice();
+  while(rest.length){const next=[],set=[];for(const i of rest){let n=0,a=[0,0,0];for(const j of voisins(i))if(j>=0&&j<w*h&&v[j*3]>=0){n++;for(let c=0;c<3;c++)a[c]+=v[j*3+c]}
+      if(n)set.push([i,a.map(q=>q/n)]);else next.push(i)}
+    if(!set.length)break;for(const[i,a]of set)v.set(a,i*3);rest=next}
+  for(let it=0;it<60;it++)for(const i of todo){let n=0,a=[0,0,0];for(const j of voisins(i))if(j>=0&&j<w*h){n++;for(let c=0;c<3;c++)a[c]+=v[j*3+c]}for(let c=0;c<3;c++)v[i*3+c]=a[c]/n}
+  const r=rng(5);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(!trou[p])continue;const i=(y/s|0)*w+(x/s|0),g=(r()-.5)*8;for(let c=0;c<3;c++)rgb[p*4+c]=v[i*3+c]+g}
+}
+function effacerTexte(rgb,carte){ // dans la zone peinte, retire ce qui tranche sur la teinte dominante du panneau, puis rebouche
+  let x0=W,x1=-1,y0=H,y1=-1;for(let p=0;p<N;p++)if(carte[p*4+3]>128){const x=p%W,y=p/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(x1<0)return;
+  const g=Math.max(W,H)/1400,R=Math.round(20*g),pas=Math.max(2,Math.round(3*g)),c=Math.max(2,Math.round(4*g)),lum=p=>lumi(rgb,p*4);
+  const w=Math.ceil((x1-x0+1)/c)+1,h=Math.ceil((y1-y0+1)/c)+1,fond=new Float32Array(w*h),seuil=new Float32Array(w*h);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const X=x0+i*c,Y=y0+j*c,v=[];
+    for(let b=-R;b<=R;b+=pas)for(let a=-R;a<=R;a+=pas){const x=X+a,y=Y+b;if(x<0||y<0||x>=W||y>=H)continue;const p=y*W+x;if(carte[p*4+3]>128)v.push(lum(p))}
+    if(v.length<4){fond[j*w+i]=-1;continue}v.sort((a,b)=>a-b);const m=v[v.length>>1],e=v.map(q=>Math.abs(q-m)).sort((a,b)=>a-b)[v.length*.4|0];fond[j*w+i]=m;seuil[j*w+i]=Math.max(9,Math.min(26,e*2.2))}
+  const enc=new Float32Array(N);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const p=y*W+x;if(carte[p*4+3]<=128)continue;const k=Math.round((y-y0)/c)*w+Math.round((x-x0)/c);if(fond[k]>=0&&Math.abs(lum(p)-fond[k])>seuil[k])enc[p]=1}
+  const large=flou(enc,Math.round(2.5*g)),trou=new Uint8Array(N);for(let p=0;p<N;p++)if(large[p]>.06&&carte[p*4+3]>128)trou[p]=1;
+  reboucher(rgb,trou)}
+function carteDetail(base){ // réglage général, corrigé par les pinceaux « garder » et « simplifier »
+  const m=L.detail,d=new Float32Array(N).fill(base);let max=base;
+  if(m)for(let p=0;p<N;p++)if(m[p*4+3]>128){d[p]=m[p*4]>128?1:0;if(d[p]>max)max=d[p]}
+  return max?flou(d,4,1):null}
+
+/* ---------- dessiner ---------- */
+function dessiner(o,haut,ciel){
+  const rgb=new Uint8ClampedArray(L.rgb),trou=new Uint8Array(N);let trous=0;
+  if(L.erase)for(let p=0;p<N;p++)if(L.erase[p*4+3]>128){trou[p]=1;trous++}
+  if(trous)reboucher(rgb,trou);
+  if(L.texte)effacerTexte(rgb,L.texte);
+  const brut=new Uint8Array(N),fix=L.fix,suj=L.sujet;
+  for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):trou[p]?0:suj&&suj[p*4]>110?1:0;
+  const sub=etiqueter(brut,3);
+  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,detail:carteDetail(o.detail/10)})};
+  const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=lumi(rgb,p*4);
+  const v=art.pal.map(c=>lumi(c,0));art.lum=lum;art.tone=flou(lum,5,2);art.range=[Math.min(...v),Math.max(...v)];
+  const c=ciel?Ciel.reperer(rgb,W,H):null;art.ciel=c&&c.masque;if(art.ciel&&haut>0)art.ciel.fill(1,0,Math.min(N,Math.floor(haut)*W))}
+
+/* ---------- colorer ---------- */
+function tourner([r,g,b],deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a),k=(1-c)/3,q=Math.sqrt(1/3)*s;
+  return[r*(c+k)+g*(k-q)+b*(k+q),r*(k+q)+g*(c+k)+b*(k-q),r*(k-q)+g*(k+q)+b*(c+k)]}
+// Couleurs d'affiche imprimée : ombres claires, gris réchauffés, verts jaunis, bleus tirés vers la teinte de mer
+function adoucir([r,g,b],l,range,mer){
+  const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1))),n=110+137*Math.pow(u,.75);
+  let o=[r-l,g-l,b-l].map(v=>v*.72);const bleu=Math.max(0,Math.min(.85,(b-r-4)/45)),vert=Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-2)/25));
+  const lm=lumi(mer,0),m=mer.map(v=>v-lm);
+  o=o.map((v,k)=>v+(m[k]*(1.1-.35*u)-v)*bleu+vert*[4,4,-9][k]+bleu*12+(1-bleu)*[5,0,-11][k]);
+  return o.map(v=>n+v)}
+function teinter(c,qui,range){
+  const t=C.theme,f=C.force/100;let[r,g,b]=c,l=lumi(c,0),o=[r,g,b];
+  if(t.doux)o=adoucir(c,l,range,hex(t.mer||'#a4d6d6'));
+  else if(t.ramp){const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1)))*(t.ramp.length-1),i=Math.min(t.ramp.length-2,u|0),a=hex(t.ramp[i]),z=hex(t.ramp[i+1]);o=a.map((v,k)=>v+(z[k]-v)*(u-i))}
+  else{o=o.map(v=>l+(v-l)*(t.sat||1));if(t.con)o=o.map(v=>128+(v-128)*t.con);if(t.mix){const m=hex(t.mix[0]);o=o.map((v,k)=>v+(m[k]-v)*t.mix[1])}}
+  o=o.map((v,k)=>c[k]+(v-c[k])*f);
+  for(const a of[C.adj.all,C.adj[qui]]){
+    if(a.hue)o=tourner(o,a.hue);
+    const M=lumi(o,0),s=1+(a.sat||0)/100,k=1+(a.contrast||0)/100;
+    o=o.map(v=>128+(M+(v-M)*s-128)*k+(a.light||0));
+    if(a.warm){o[0]+=a.warm;o[2]-=a.warm}}
+  return o.map(v=>Math.max(0,Math.min(255,v)))}
+function table(qui,range){ // teinter() précalculé sur une grille, pour colorer chaque point d'un dessin détaillé
+  const n=17,t=new Float32Array(n*n*n*3);for(let r=0,i=0;r<n;r++)for(let g=0;g<n;g++)for(let b=0;b<n;b++){const c=teinter([r*255/16,g*255/16,b*255/16],qui,range);t[i++]=c[0];t[i++]=c[1];t[i++]=c[2]}
+  return(r,g,b,o)=>{r/=15.9376;g/=15.9376;b/=15.9376;const R=r|0,G=g|0,B=b|0,x=r-R,y=g-G,z=b-B,i=((R*n+G)*n+B)*3,A=n*n*3,E=n*3;
+    for(let k=0;k<3;k++){const j=i+k;o[k]=((t[j]*(1-z)+t[j+3]*z)*(1-y)+(t[j+E]*(1-z)+t[j+E+3]*z)*y)*(1-x)+((t[j+A]*(1-z)+t[j+A+3]*z)*(1-y)+(t[j+A+E]*(1-z)+t[j+A+E+3]*z)*y)*x}}}
+// matières de remplacement : 1 ciel, 2 mer, 3 rochers, 4 sable, 5 herbe, 6 « pas du ciel »
+const MAT={1:['#8cc4cd','#f2e9c3'],2:['#4f98a0','#6fb6ba','#9fd0cc','#dcebdd'],3:['#6f645f','#948780','#b7a89b','#d6c8b7'],4:['#cbb9a0','#dccbb2','#eaddc6','#f3e9d5'],5:['#6f7f55','#93a26b','#b6bf82','#d5d79c']};
+function forme(depart,cle){ // forme connexe de même teinte
+  const m=new Uint8Array(N),pile=[depart],l=cle[depart];m[depart]=1;
+  while(pile.length){const p=pile.pop(),x=p%W;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<N&&!m[q]&&cle[q]===l){m[q]=1;pile.push(q)}}
+  return m}
+function colorer(){
+  const{sub,lab,pal,nf,line,tone,range,nuance:nu}=art,th=C.theme,cols=pal.map((c,i)=>teinter(c,i<nf?'sub':'back',range)),g0=Math.max(W,H)/1400;
+  const img=new ImageData(W,H),d=img.data,mat=new Uint8Array(N);
+  if(L.mat)for(let p=0;p<N;p++)if(L.mat[p*4+3]>128)mat[p]=Math.round(L.mat[p*4]/40);
+  const repeint=C.ciel!=='photo';let bord=null,peint=null;
+  if(repeint&&art.ciel)for(let p=0;p<N;p++)if(!mat[p]&&art.ciel[p])mat[p]=1;
+  for(let p=0;p<N;p++)if(mat[p]===6)mat[p]=0;
+  const q={},mc={};for(let m=2;m<=5;m++){const v=[];for(let p=0;p<N;p+=23)if(mat[p]===m)v.push(tone[p]);v.sort((a,b)=>a-b);q[m]=[.25,.6,.9].map(f=>v[v.length*f|0]||0);mc[m]=MAT[m].map(h=>teinter(hex(h),'back',[90,230]))}
+  const g=MAT[1].map(h=>teinter(hex(h),'back',[90,230]));
+  let bas=1;for(let p=0;p<N;p++)if(mat[p]===1)bas=p/W|0;
+  const det=art.fin&&art.detail,tS=det&&table('sub',range),tF=det&&table('back',range),pt=[0,0,0];
+  if(repeint&&bas>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(bas=0;bas<H-1&&a<n*.995;bas++)a+=v[bas];
+    const x=cx2(toile(W,H));Ciel.peindre(x,W,H,bas,{teinte:C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine});peint=x.getImageData(0,0,W,H).data;
+    const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bord=flou(f,4*g0,2)}
+  for(let p=0;p<N;p++){const o=p*4,m=mat[p];let r,v,b;
+    if(m===1&&peint){r=peint[o];v=peint[o+1];b=peint[o+2]}
+    else if(m===1){const u=Math.min(1,(p/W|0)/bas);r=g[0][0]+(g[1][0]-g[0][0])*u;v=g[0][1]+(g[1][1]-g[0][1])*u;b=g[0][2]+(g[1][2]-g[0][2])*u}
+    else if(m){const t=q[m],z=tone[p];[r,v,b]=mc[m][z>t[2]?3:z>t[1]?2:z>t[0]?1:0]}
+    else{const c=cols[lab[p]],j=p*3;r=c[0];v=c[1];b=c[2];
+      if(nu){const l=.3*nu[j]+.59*nu[j+1]+.11*nu[j+2];
+        if(th.doux){r+=nu[j]*.75-l*.45;v+=nu[j+1]*.75-l*.45;b+=nu[j+2]*.75-l*.45}else if(th.ramp){r+=l;v+=l;b+=l}else{r+=nu[j];v+=nu[j+1];b+=nu[j+2]}}
+      if(det&&det[p]>.004){const f=art.fin,k=det[p];(sub[p]?tS:tF)(f[j],f[j+1],f[j+2],pt);r+=(pt[0]-r)*k;v+=(pt[1]-v)*k;b+=(pt[2]-b)*k}}
+    d[o]=r;d[o+1]=v;d[o+2]=b;d[o+3]=C.detoure&&!sub[p]&&!m?0:255}
+  for(const rc of C.recolors){const X=Math.round(rc.x*W),Y=Math.round(rc.y*H);if(X<0||Y<0||X>=W||Y>=H)continue; // recolorations à la main
+    const s=Y*W+X,c=hex(rc.color),m=rc.all?null:forme(s,lab),l=lab[s];
+    for(let p=0;p<N;p++)if(m?m[p]:lab[p]===l){d[p*4]=c[0];d[p*4+1]=c[1];d[p*4+2]=c[2];d[p*4+3]=255}}
+  if(L.paint)for(let p=0;p<N;p++)if(L.paint[p*4+3]>128){for(let k=0;k<3;k++)d[p*4+k]=L.paint[p*4+k];d[p*4+3]=255}
+  const encre=hex(C.encre);
+  for(let p=0;p<N;p++){const a=line[p]/255;if(!a||mat[p]===1&&!(bord&&bord[p]<.98))continue;const o=p*4;if(!d[o+3]){if(!sub[p])continue;d[o+3]=255}
+    for(let k=0;k<3;k++)d[o+k]+=(encre[k]-d[o+k])*a}
+  const image=toile(W,H),x=cx2(image);x.putImageData(img,0,0);
+  let sol=null;if(bord){const c=new ImageData(new Uint8ClampedArray(d),W,H);for(let p=0;p<N;p++)c.data[p*4+3]=mat[p]===1?line[p]:255;sol=toile(W,H);cx2(sol).putImageData(c,0,0)} // décor sans ciel, pour glisser le titre derrière
+  matieres(x,mat,g0);
+  return{image:livrer(image),sol:sol&&livrer(sol)}}
+function matieres(x,mat,g){ // vaguelettes, grains, brins
+  if(!L.mat)return;const r=rng(99),e=Math.round(18*g);x.lineCap='round';
+  for(let i=0;i<N/200/(g*g);i++){const X=r()*W|0,Y=r()*H|0,m=mat[Y*W+X],k=r();if(m<2||X<e+2||X>W-e-2||mat[Y*W+X-e]!==m||mat[Y*W+X+e]!==m)continue;
+    x.save();x.translate(X,Y);x.scale(g,g);x.beginPath();
+    if(m===2&&i%3===0){x.strokeStyle=k<.6?'rgba(250,248,230,.8)':'rgba(30,60,80,.45)';x.lineWidth=3;x.moveTo(-8-k*20,0);x.lineTo(8+k*20,0)}
+    else if(m===4&&i%4===0){x.strokeStyle='rgba(120,100,80,.45)';x.lineWidth=2.5;x.moveTo(-8,0);x.quadraticCurveTo(0,k<.5?4:-3,8,0)}
+    else if(m===5){x.strokeStyle='rgba(58,60,40,.7)';x.lineWidth=2;x.moveTo(0,0);x.quadraticCurveTo(3,-12,(k-.5)*26,-16-k*14)}
+    else if(m===3&&i%12===0){x.strokeStyle='rgba(50,44,48,.55)';x.lineWidth=2.5;x.moveTo(-15,-5);x.bezierCurveTo(-4,2,4,-5,15,5+k*7)}
+    x.stroke();x.restore()}}
+
+/* ---------- réduire (brouillon, vignettes) ---------- */
+const entrer=c=>{({W,H,L,art}=c);N=W*H},contexte=()=>({W,H,L,art});
+function moyenner(a,n,k,w,h,Type){const o=new Type(w*h*n);for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let c=0;c<n;c++){let s=0,q=0;for(let j=y*k;j<Math.min(H,y*k+k);j++)for(let i=x*k;i<Math.min(W,x*k+k);i++){s+=a[(j*W+i)*n+c];q++}o[(y*w+x)*n+c]=s/q}return o}
+function piquer(a,n,k,w,h){const o=new a.constructor(w*h*n),m=k>>1;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const s=(Math.min(H-1,y*k+m)*W+Math.min(W-1,x*k+m))*n,t=(y*w+x)*n;for(let c=0;c<n;c++)o[t+c]=a[s+c]}return o}
+function reduire(k,avecDessin){const w=Math.ceil(W/k),h=Math.ceil(H/k),l={},a=art;
+  for(const n in L)if(L[n]&&(!avecDessin||n==='mat'||n==='paint'))l[n]=n==='rgb'?moyenner(L[n],4,k,w,h,Uint8ClampedArray):piquer(L[n],4,k,w,h);
+  if(!avecDessin)return{W:w,H:h,L:l,art:null};
+  const p=(x,n=1)=>x&&piquer(x,n,k,w,h),m=(x,n,T)=>x&&moyenner(x,n,k,w,h,T);
+  return{W:w,H:h,L:l,art:{pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
+
+/* ---------- propositions de bord de mer ---------- */
+function mer(){ // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers
+  const lum=art.lum,rang=[],e=Math.max(1,Math.round(6*Math.max(W,H)/1400));for(let y=0;y<H;y++){let s=0,n=0;for(let x=0;x<W;x+=6){s+=lum[y*W+x];n++}rang.push(s/n)}
+  let mieux=0,hor=H*.55|0;for(let y=H*.3|0;y<H*.75;y++){const d=Math.abs(rang[y+e]-rang[y-e]);if(d>mieux){mieux=d;hor=y}}
+  let som=0,n=0;for(let p=hor*W;p<N;p+=7){som+=lum[p];n++}const s=som/n*.75,l=flou(lum,3),mat=new Uint8ClampedArray(N*4);
+  for(let p=0;p<N;p++){const y=p/W|0,m=l[p]<(y<hor?s*.8:s)?3:y<hor?1:y<hor+H*.09?2:4;mat[p*4]=mat[p*4+1]=mat[p*4+2]=m*40;mat[p*4+3]=255}
+  return{mat,W,H}}
+
+let cle='';
+function traiter(m,rendre){
+  C=m.couleur||C;
+  if(m.type==='dessin'){
+    if(plein)entrer(plein);
+    if(m.W!==W||m.H!==H){W=m.W;H=m.H;N=W*H;L={}}else L={...L};
+    Object.assign(L,m.couches);
+    if(m.cle!==cle){cle='';plein=null;reduits={};
+      if(m.brouillon){const c={W,H,L,art:null};entrer(reduire(2,false));dessiner(m.dessin,m.haut/2,m.ciel);rendre({id:m.id,etape:'brouillon',...colorer()});entrer(c)}
+      dessiner(m.dessin,m.haut,m.ciel);cle=m.cle}
+    plein=contexte();reduits={};rendre({id:m.id,etape:'final',...colorer()})}
+  else if(m.type==='couleur'){const k=m.reduire||1;entrer(plein);if(k>1){reduits[k]=reduits[k]||reduire(k,true);entrer(reduits[k])}rendre({id:m.id,etape:'final',...colorer()});entrer(plein)}
+  else if(m.type==='mer'){entrer(plein);rendre({id:m.id,etape:'final',...mer()})}}
+return{traiter}
+})();
+if(typeof document==='undefined'){
+  onmessage=e=>{try{Atelier.traiter(e.data,r=>postMessage(r,[r.image,r.sol,r.mat&&r.mat.buffer].filter(Boolean)))}catch(err){postMessage({id:e.data.id,erreur:String(err&&err.message||err)})}};
+  postMessage({pret:true})}

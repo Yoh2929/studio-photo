@@ -3,639 +3,155 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Photo en affiche illustrée</title>
-<meta name="claude:search" content="Un studio qui transforme une photo en illustration : styles de couleurs, détection du sujet, retouches au doigt, textes, éléments décoratifs et formats d'impression comme affiche, carte ou dessous de verre.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Amatic+SC:wght@700&family=Bebas+Neue&family=Bungee&family=Caveat:wght@700&family=Fira+Sans+Condensed:wght@800&family=Lobster&family=Montserrat:wght@300&family=Monoton&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:wght@800&family=Righteous&family=Saira+Extra+Condensed:wght@200&display=swap">
-<style>
-:root{--bg:#f6f1e4;--fg:#26333a;--card:#fffdf6;--ac:#2f6f73;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#1c2427;--fg:#eee8d8;--card:#263135;--ac:#7fc0bd;color-scheme:dark}}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.35 system-ui,sans-serif}
-main{max-width:560px;margin:auto;padding:0 12px 40px}
-#stage{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0}
-canvas#view{display:block;max-width:100%;max-height:48vh;margin:auto;border-radius:6px;background:var(--card)}
-#msg{font-size:13px;margin:4px 0;min-height:18px;text-align:center}
-nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
-nav button{flex:none;width:auto}
-button,select,input[type=text],input[type=file]{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--ac);background:var(--card);color:var(--fg);box-sizing:border-box}
-select,input[type=text],input[type=file],.wide{width:100%}
-button[aria-pressed=true],.main{background:var(--ac);color:var(--bg);font-weight:600}
-label{display:block;margin:10px 0 0}
-input[type=range]{width:100%;accent-color:var(--ac)}
-input[type=color]{width:56px;height:36px;border:0;background:none;vertical-align:middle}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
-@media(min-width:900px){main{max-width:1240px;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0 28px;align-items:start}#stage{grid-row:1/9;align-self:start}section{grid-column:2;padding-top:8px}canvas#view{max-height:calc(100vh - 120px)}nav{justify-content:center;flex-wrap:wrap}}
-#loupe{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto}#loupe[hidden]{display:none}#loupe canvas{display:block;margin:auto}#fermer{position:fixed;top:12px;right:20px}
-.row{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-section[hidden]{display:none}
-h2{font-size:15px;margin:16px 0 0}
-</style>
+<title>Studio photo en affiche</title>
+<meta name="claude:search" content="Un studio qui transforme une photo en affiche illustrée. On glisse ses photos dans une bibliothèque, on règle le niveau de détail, puis on compare des ambiances de couleurs sans perdre ses réglages. Retouches au pinceau, textes, décors et formats d'impression. Grande image au centre, réglages à droite.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Amatic+SC:wght@700&family=Bebas+Neue&family=Bungee&family=Caveat:wght@700&family=Figtree:wght@400;600;800&family=Fira+Sans+Condensed:wght@800&family=Lobster&family=Montserrat:wght@300&family=Monoton&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:wght@800&family=Righteous&family=Saira+Extra+Condensed:wght@200&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-vide>
+<header>
+  <button id="voirphotos" aria-expanded="false" aria-controls="biblio">Photos</button>
+  <strong>Studio photo</strong>
+  <span class="pousse"></span>
+  <button class="icone" id="annuler" aria-label="Annuler" title="Annuler (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
+  <button class="icone" id="refaire" aria-label="Refaire" title="Refaire (Ctrl+Maj+Z)"><svg viewBox="0 0 24 24"><path d="m15 6 5 5-5 5M20 11H10a5 5 0 0 0 0 10h3"/></svg></button>
+  <button id="ouvrircomparer">Comparer</button>
+  <button class="fort" id="telecharger">Télécharger</button>
+</header>
+
+<aside id="biblio" aria-label="Mes photos">
+  <label class="ajouter">Ajouter des photos<input type="file" id="fichiers" accept="image/*" multiple></label>
+  <div id="liste"></div>
+  <p class="note" id="stockage">Vos photos restent dans ce navigateur.</p>
+</aside>
+
 <main>
-<div id="stage"><canvas id="view" width="900" height="1200"></canvas><p id="msg">Choisissez une photo pour commencer.</p><nav id="tabs"></nav></div>
-<div id="loupe" hidden><canvas id="grand"></canvas><button class="main" id="fermer">Fermer</button></div>
-
-<section data-tab="Photo">
-<label>Photo (elle reste sur votre appareil)<input type="file" id="file" accept="image/*"></label>
-<h2>Style en un clic</h2>
-<div class="grid" id="presets"></div>
-<label>Titre (facultatif)<input type="text" id="titre" maxlength="30" placeholder="PLOUESCAT"></label>
-<label>Sous-titre (facultatif)<input type="text" id="soustitre" maxlength="40"></label>
-<div class="row"><button id="derriere" aria-pressed="false">Titre derrière le décor</button></div>
-<h2>Cadrage et dessin</h2>
-<div class="row"><button id="prolonger" aria-pressed="true">Affiche verticale, ciel prolongé</button></div>
-<label>Zoom<input type="range" id="zoom" min="50" max="300" value="100"></label>
-<label>Position gauche / droite<input type="range" id="panx" min="-100" max="100" value="0"></label>
-<label>Position haut / bas<input type="range" id="pany" min="-100" max="100" value="0"></label>
-<label>Dessin<select id="dessin"><option value="encre">Encre et aplats</option><option value="classique">Ancien dessin</option></select></label>
-<div class="row"><button id="agrandir">Voir en grand</button></div>
-<div data-dessin="encre">
-<label>Détails de la photo (textes, visages, matières)<input type="range" id="ndetail" min="0" max="10" value="0"></label>
-<label>Simplifier<input type="range" id="nsimp" min="1" max="10" value="4"></label>
-<label>Nombre de couleurs<input type="range" id="ndet" min="5" max="40" value="22"></label>
-<label>Épaisseur du trait<input type="range" id="ntrait" min="0" max="10" value="4"></label>
-<label>Quantité de traits<input type="range" id="nfin" min="0" max="10" value="6"></label>
-</div>
-<div data-dessin="classique" hidden>
-<label>Formes plus simples<input type="range" id="simp" min="2" max="12" value="5"></label>
-<label>Détails du sujet (nombre de teintes)<input type="range" id="det" min="3" max="24" value="11"></label>
-<label>Détails du fond<input type="range" id="detbg" min="2" max="20" value="7"></label>
-<label>Contour du sujet<input type="range" id="outline" min="0" max="12" value="5"></label>
-<label>Traits intérieurs<input type="range" id="lines" min="0" max="4" value="2"></label>
-<label>Traits fins (yeux, poils, plis)<input type="range" id="fine" min="0" max="10" value="6"></label>
-</div>
-</section>
-
-<section data-tab="Style" hidden>
-<div class="grid" id="themes"></div>
-<label>Force du style<input type="range" id="force" min="0" max="100" value="100"></label>
-<label>Ciel<select id="ciel"><option value="photo">Celui de la photo</option></select></label>
-<label>Nuages<input type="range" id="nuages" min="0" max="10" value="7"></label>
-<div class="row"><button id="autreciel">Autres nuages</button><button id="oiseaux" aria-pressed="true">Oiseaux</button></div>
-<label>Fond<select id="bg"><option value="photo">Celui de la photo</option><option value="uni">Couleur unie</option><option value="degrade">Dégradé</option><option value="rayons">Rayons rétro</option><option value="affiche">Ciel, soleil et nuages</option><option value="vagues">Vagues</option><option value="pois">Pois</option><option value="rayures">Rayures</option><option value="image">Une autre image</option></select></label>
-<div class="row">Couleurs du fond <input type="color" id="bg1" value="#8cc4cd"><input type="color" id="bg2" value="#f2e9c3"></div>
-<label>Image de fond<input type="file" id="bgfile" accept="image/*"></label>
-<label>Couleur des traits <input type="color" id="ink" value="#3a3234"></label>
-<label>Grain papier<input type="range" id="grain" min="0" max="40" value="8"></label>
-<h2>Mes réglages</h2>
-<div class="row"><button id="store">Mémoriser ce style</button><button id="recall">Reprendre</button></div>
-</section>
-
-<section data-tab="Couleurs" hidden>
-<label>Régler<select id="target"><option value="all">Toute l'image</option><option value="sub">Seulement le sujet</option><option value="back">Seulement le fond</option></select></label>
-<label>Luminosité<input type="range" data-adj="light" min="-60" max="60" value="0"></label>
-<label>Contraste<input type="range" data-adj="contrast" min="-50" max="80" value="0"></label>
-<label>Saturation<input type="range" data-adj="sat" min="-100" max="100" value="0"></label>
-<label>Froid / chaud<input type="range" data-adj="warm" min="-50" max="50" value="0"></label>
-<label>Teinte<input type="range" data-adj="hue" min="-180" max="180" value="0"></label>
-<div class="row"><button id="resetadj">Remettre à zéro</button></div>
-</section>
-
-<section data-tab="Retouche" hidden>
-<label>Outil (touchez l'image)<select id="tool">
-<option value="">Aucun (faire défiler)</option>
-<option value="texte">Effacer une écriture</option>
-<option value="d1">Garder les détails ici</option>
-<option value="d0">Simplifier ici</option>
-<option value="fill">Recolorer une forme</option>
-<option value="fillall">Recolorer partout cette couleur</option>
-<option value="paint">Peindre avec ma couleur</option>
-<option value="erase">Effacer un élément</option>
-<option value="sub">Ajouter au sujet</option>
-<option value="back">Retirer du sujet</option>
-<option value="m1">Ajouter au ciel</option>
-<option value="m6">Retirer du ciel</option>
-<option value="m2">Remplacer par : mer</option>
-<option value="m3">Remplacer par : rochers</option>
-<option value="m4">Remplacer par : sable</option>
-<option value="m5">Remplacer par : herbe</option>
-<option value="m0">Gomme (annuler sur une zone)</option></select></label>
-<p id="aide"></p>
-<div class="row">Ma couleur <input type="color" id="pick" value="#e8793a"></div>
-<label>Taille du pinceau<input type="range" id="brush" min="1" max="15" value="4"></label>
-<div class="row"><button id="undo">Annuler</button><button id="sea">Auto bord de mer</button><button id="resetfix">Tout effacer</button></div>
-</section>
-
-<section data-tab="Texte" hidden>
-<div class="row"><button class="main" id="addtext">Ajouter un texte</button><button id="del">Supprimer la sélection</button></div>
-<label>Texte<input type="text" id="t_text" maxlength="60"></label>
-<label>Police<select id="t_font"></select></label>
-<label>Ma police (fichier .ttf, .otf, .woff)<input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label>
-<label>Taille<input type="range" id="t_size" min="3" max="40" value="14"></label>
-<label>Espacement des lettres<input type="range" id="t_space" min="-3" max="40" value="0"></label>
-<label>Courbure (pour les ronds)<input type="range" id="t_curve" min="-100" max="100" value="0"></label>
-<label>Inclinaison<input type="range" id="t_rot" min="-180" max="180" value="0"></label>
-<div class="row">Lettres <input type="color" id="t_color" value="#f4ecc2"> Contour <input type="color" id="t_edge" value="#26333a"></div>
-<label>Épaisseur du contour<input type="range" id="t_stroke" min="0" max="20" value="0"></label>
-<label>Effet<select id="t_fx"><option value="ombre">Ombre portée</option><option value="relief">Relief rétro</option><option value="bandeau">Bandeau</option><option value="aucun">Aucun</option></select></label>
-<p>Déplacez les textes avec le doigt sur l'image.</p>
-</section>
-
-<section data-tab="Éléments" hidden>
-<div class="grid" id="stickers"></div>
-<label>Mon image ou logo (PNG)<input type="file" id="stfile" accept="image/*"></label>
-<label>Taille<input type="range" id="s_size" min="3" max="100" value="18"></label>
-<label>Inclinaison<input type="range" id="s_rot" min="-180" max="180" value="0"></label>
-<div class="row">Couleur <input type="color" id="s_color" value="#f6ecc6"><button id="flip">Retourner</button><button id="del2">Supprimer</button></div>
-</section>
-
-<section data-tab="Format" hidden>
-<label>Support<select id="format">
-<option value="3000x4000">Affiche 30 × 40 cm</option><option value="4000x3000">Affiche paysage 40 × 30 cm</option><option value="2480x3508">A4</option><option value="2362x2362">Carré 20 cm</option><option value="1181x1772">Carte postale 10 × 15 cm</option><option value="1181x1181r">Dessous de verre rond 10 cm</option><option value="1181x1181">Dessous de verre carré 10 cm</option><option value="1080x1920">Écran / story</option><option value="1920x1080">Écran TV / affichage</option></select></label>
-<label>Cadre<select id="frame"><option value="0">Aucun</option><option value="1">Bordure blanche</option><option value="2">Double liseré</option><option value="3">Bordure de couleur</option></select></label>
-<label>Largeur du cadre<input type="range" id="fw" min="1" max="10" value="4"></label>
-<div class="row">Couleur du cadre <input type="color" id="fc" value="#2f6f73"></div>
-<div class="row"><button class="main wide" id="save">Enregistrer l'image</button><button class="wide" id="sheet">Planche A4 de 6 dessous de verre</button></div>
-</section>
+  <div id="scene">
+    <canvas id="view" width="900" height="1200" hidden></canvas>
+    <div id="rond" hidden></div>
+    <div id="accueil"><canvas id="decor" aria-hidden="true"></canvas><div><h1>Glissez vos photos ici</h1><p>Paysage, plat, animal, scène de rue : chacune devient une affiche.</p><label class="fort bouton">Choisir des photos<input type="file" id="fichiers2" accept="image/*" multiple></label></div></div>
+    <div id="outils"><button id="origine" title="Garder appuyé pour voir la photo">Voir la photo</button><button id="agrandir">Agrandir</button></div>
+    <div id="etat" role="status" hidden><i></i><span></span></div>
+  </div>
+  <div id="ambiances" role="group" aria-label="Ambiances"></div>
 </main>
+
+<div id="panneau">
+<nav id="onglets" aria-label="Réglages"></nav>
+
+<section data-onglet="Dessin">
+  <h2>Point de départ</h2>
+  <div class="grille deux" id="niveaux"></div>
+  <h2>Réglages fins</h2>
+  <label>Détails de la photo<input type="range" data-c="detail" min="0" max="10"></label>
+  <label>Simplifier les formes<input type="range" data-c="simple" min="1" max="10"></label>
+  <label>Nombre de couleurs<input type="range" data-c="teintes" min="5" max="40"></label>
+  <label>Épaisseur du trait<input type="range" data-c="trait" min="0" max="10"></label>
+  <label>Quantité de traits<input type="range" data-c="finesse" min="0" max="10"></label>
+  <p class="note">Ces réglages ne bougent pas quand vous changez d'ambiance, et la prochaine photo les reprend. Double-clic sur un curseur : valeur d'origine.</p>
+  <h2>Versions de cette photo</h2>
+  <button id="garder">Garder cette version</button>
+  <div id="versions"></div>
+  <h2>Toute la bibliothèque</h2>
+  <button id="partout">Appliquer ces réglages à toutes mes photos</button>
+</section>
+
+<section data-onglet="Couleurs" hidden>
+  <label>Force de l'ambiance<input type="range" data-c="force" min="0" max="100"></label>
+  <label>Grain du papier<input type="range" data-c="grain" min="0" max="40"></label>
+  <div class="ligne"><span>Couleur du trait</span><input type="color" data-c="encre" aria-label="Couleur du trait"><button data-auto="encre">Automatique</button></div>
+  <h2>Ajuster</h2>
+  <div class="segments" id="cible"><button data-v="all">Tout</button><button data-v="sub">Sujet</button><button data-v="back">Fond</button></div>
+  <label>Luminosité<input type="range" data-adj="light" min="-60" max="60"></label>
+  <label>Contraste<input type="range" data-adj="contrast" min="-50" max="80"></label>
+  <label>Saturation<input type="range" data-adj="sat" min="-100" max="100"></label>
+  <label>Froid ou chaud<input type="range" data-adj="warm" min="-50" max="50"></label>
+  <label>Teinte<input type="range" data-adj="hue" min="-180" max="180"></label>
+  <button id="zeroadj">Remettre à zéro</button>
+  <h2>Ciel</h2>
+  <label>Couleur du ciel<select data-c="ciel" id="ciel"><option value="auto">Celui de l'ambiance</option><option value="photo">Celui de la photo</option></select></label>
+  <label>Nuages<input type="range" data-c="nuages" min="0" max="10"></label>
+  <div class="ligne"><button data-c="oiseaux">Oiseaux</button><button id="autresnuages">Autres nuages</button></div>
+  <h2>Fond derrière le sujet</h2>
+  <label>Fond<select data-c="bg" id="bg"><option value="photo">Celui de la photo</option><option value="uni">Couleur unie</option><option value="degrade">Dégradé</option><option value="rayons">Rayons rétro</option><option value="affiche">Ciel, soleil et nuages</option><option value="vagues">Vagues</option><option value="pois">Pois</option><option value="rayures">Rayures</option><option value="image">Une autre image</option></select></label>
+  <div class="ligne"><span>Couleurs</span><input type="color" data-c="bg1" aria-label="Première couleur du fond"><input type="color" data-c="bg2" aria-label="Seconde couleur du fond"></div>
+  <label class="fichier">Image de fond<input type="file" id="fondfichier" accept="image/*"></label>
+</section>
+
+<section data-onglet="Retouche" hidden>
+  <p class="note" id="aide">Choisissez un outil, puis peignez sur l'image.</p>
+  <h2>Détails et écritures</h2>
+  <div class="grille deux"><button data-outil="texte">Effacer une écriture</button><button data-outil="erase">Effacer un objet</button><button data-outil="d1">Garder les détails</button><button data-outil="d0">Simplifier ici</button></div>
+  <label>Taille du pinceau<input type="range" id="pinceau" min="1" max="15" value="4"></label>
+  <h2>Couleur</h2>
+  <div class="ligne"><span>Ma couleur</span><input type="color" id="macouleur" value="#e8793a" aria-label="Ma couleur"></div>
+  <div class="grille deux"><button data-outil="fill">Recolorer une forme</button><button data-outil="fillall">Recolorer partout</button><button data-outil="paint">Peindre</button><button data-outil="m0">Gomme</button></div>
+  <h2>Corriger le sujet et le ciel</h2>
+  <div class="grille deux"><button data-outil="sub">Ajouter au sujet</button><button data-outil="back">Retirer du sujet</button><button data-outil="m1">Ajouter au ciel</button><button data-outil="m6">Retirer du ciel</button></div>
+  <h2>Remplacer une zone</h2>
+  <div class="grille deux"><button data-outil="m2">Mer</button><button data-outil="m3">Rochers</button><button data-outil="m4">Sable</button><button data-outil="m5">Herbe</button></div>
+  <div class="ligne"><button id="mer">Bord de mer automatique</button><button id="sansretouche">Retirer toutes les retouches</button></div>
+</section>
+
+<section data-onglet="Texte" hidden>
+  <label>Titre<input type="text" id="titre" maxlength="30" placeholder="PLOUESCAT"></label>
+  <label>Sous-titre<input type="text" id="soustitre" maxlength="40"></label>
+  <div class="ligne"><button data-c="derriere">Titre derrière le décor</button><button id="autretexte">Ajouter un texte</button></div>
+  <p class="note">Déplacez un texte directement sur l'image. Touchez-le pour le régler.</p>
+  <div data-sel="text">
+  <h2>Texte choisi</h2>
+  <label>Texte<input type="text" data-i="text" maxlength="60"></label>
+  <label>Police<select data-i="font" id="police"></select></label>
+  <label>Taille<input type="range" data-i="size" min="2" max="40" step=".5"></label>
+  <label>Espacement des lettres<input type="range" data-i="space" min="-3" max="40"></label>
+  <label>Courbure<input type="range" data-i="curve" min="-100" max="100"></label>
+  <label>Inclinaison<input type="range" data-i="rot" min="-180" max="180"></label>
+  <div class="ligne"><span>Lettres</span><input type="color" data-i="color" aria-label="Couleur des lettres"><span>Contour</span><input type="color" data-i="edge" aria-label="Couleur du contour"></div>
+  <label>Épaisseur du contour<input type="range" data-i="stroke" min="0" max="20"></label>
+  <label>Effet<select data-i="fx"><option value="ombre">Ombre portée</option><option value="relief">Relief rétro</option><option value="bandeau">Bandeau</option><option value="aucun">Aucun</option></select></label>
+  <div class="ligne"><label class="fichier">Ma police<input type="file" id="policefichier" accept=".ttf,.otf,.woff,.woff2"></label><button data-suppr>Supprimer ce texte</button></div>
+  </div>
+</section>
+
+<section data-onglet="Décor" hidden>
+  <div class="grille" id="decors"></div>
+  <label class="fichier">Mon image ou logo<input type="file" id="logofichier" accept="image/*"></label>
+  <div data-sel="st">
+  <h2>Élément choisi</h2>
+  <label>Taille<input type="range" data-i="size" min="3" max="100"></label>
+  <label>Inclinaison<input type="range" data-i="rot" min="-180" max="180"></label>
+  <div class="ligne"><span>Couleur</span><input type="color" data-i="color" aria-label="Couleur de l'élément"><button id="retourner">Retourner</button><button data-suppr>Supprimer</button></div>
+  </div>
+</section>
+
+<section data-onglet="Format" hidden>
+  <label>Support<select data-c="format" id="format"><option value="3000x4000">Affiche 30 × 40 cm</option><option value="4000x3000">Affiche paysage 40 × 30 cm</option><option value="2480x3508">A4</option><option value="2362x2362">Carré 20 cm</option><option value="1181x1772">Carte postale 10 × 15 cm</option><option value="1181x1181r">Dessous de verre rond 10 cm</option><option value="1181x1181">Dessous de verre carré 10 cm</option><option value="1080x1920">Écran ou story</option><option value="1920x1080">Écran TV</option></select></label>
+  <h2>Cadrage</h2>
+  <p class="note">Faites glisser l'image pour la recadrer.</p>
+  <label>Zoom<input type="range" data-c="zoom" min="50" max="300"></label>
+  <div class="ligne"><button data-c="prolonger">Prolonger le ciel vers le haut</button><button id="recentrer">Recentrer</button></div>
+  <h2>Cadre</h2>
+  <label>Style<select data-c="frame"><option value="0">Aucun</option><option value="1">Bordure blanche</option><option value="2">Double liseré</option><option value="3">Bordure de couleur</option></select></label>
+  <label>Largeur<input type="range" data-c="fw" min="1" max="10"></label>
+  <div class="ligne"><span>Couleur du cadre</span><input type="color" data-c="fc" aria-label="Couleur du cadre"></div>
+  <button id="planche" hidden>Planche A4 de 6 dessous de verre</button>
+</section>
+</div>
+
+<div id="comparer" class="plein" role="dialog" aria-modal="true" aria-label="Comparer" hidden>
+  <div class="barre"><h2>Comparer avec les mêmes réglages</h2><span class="pousse"></span><label>Taille<input type="range" id="taillecarte" min="180" max="620" value="300"></label><button class="fort" data-fermer>Fermer</button></div>
+  <p class="note">Seule l'ambiance change d'une image à l'autre. Touchez une image pour la choisir.</p>
+  <div id="cartes"></div>
+</div>
+<div id="loupe" class="plein" role="dialog" aria-modal="true" aria-label="Image agrandie" hidden><div class="barre"><span class="pousse"></span><button class="fort" data-fermer>Fermer</button></div><div id="defile"><canvas id="grand"></canvas></div></div>
+<div id="depot" hidden><p>Déposez vos photos</p></div>
+<div id="avis" role="status" hidden><span></span><button hidden></button></div>
+
 <script src="moteur.js"></script>
 <script src="ciel.js"></script>
-<script>
-const $=id=>document.getElementById(id),view=$('view'),vx=view.getContext('2d');
-const msg=t=>$('msg').textContent=t;
-const downloads=window.claude?.use?window.claude.use('downloads'):Promise.resolve(null);
-const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
-const cx2=c=>c.getContext('2d',{willReadFrequently:true});
-const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-const rng=a=>()=>(a=(a*16807)%2147483647)/2147483647;
-
-let W=900,H=1200,N=W*H;
-let focus=[.5,.5],photo=null,maps=null,engine=null,bgImage=null;
-let art=null;            // labels, couleurs de base, traits
-let solCanvas=null;       // le décor sans le ciel, pour passer le titre derrière
-let artCanvas=mk(W,H);   // illustration colorée
-let items=[],sel=null,recolors=[],history=[];
-const adj={all:{},sub:{},back:{}};
-
-/* ---------- onglets ---------- */
-let tab='Photo';
-for(const s of document.querySelectorAll('section')){
-  const b=document.createElement('button');b.textContent=s.dataset.tab;b.setAttribute('aria-pressed',s.dataset.tab===tab);
-  b.onclick=()=>{tab=s.dataset.tab;for(const x of document.querySelectorAll('section'))x.hidden=x!==s;for(const y of $('tabs').children)y.setAttribute('aria-pressed',y===b);
-    if(tab!=='Retouche'){$('tool').value='';}touch();compose()};
-  $('tabs').append(b);
-}
-function touch(){view.style.touchAction=(tab==='Retouche'&&$('tool').value)||((tab==='Texte'||tab==='Éléments')&&items.length)?'none':'auto'}
-
-/* ---------- styles ---------- */
-const T={
- 'Affiche douce':{doux:1},
- 'Douce et rosée':{doux:1,mer:'#aeb6cb'},
- 'Affiche rétro':{mix:['#f9ead6',.16],sat:1.25},
- 'Naturel':{sat:1.1},
- 'Bande dessinée':{sat:1.6,con:1.2},
- 'Pastel':{mix:['#fff4ec',.4],sat:.95},
- 'Bretagne':{ramp:['#1f3550','#2f6f86','#6fb0b0','#d9c9a8','#f6efd8']},
- 'Couchant':{ramp:['#2d2a4a','#7a4a6b','#d0696a','#f2a56b','#fbe3b0']},
- 'Pop':{ramp:['#23195c','#d81e6f','#ff7a1a','#ffd21f','#fff7d6']},
- 'Sépia':{ramp:['#2e2018','#6e5038','#a98a66','#d8c3a0','#f6ecd8']},
- 'Noir et blanc':{ramp:['#141414','#555555','#999999','#d0d0d0','#fafafa']},
- 'Riso bleu':{ramp:['#16306b','#2b57b8','#7f9fe0','#f4a6a0','#fdf3e6']},
- 'Jungle':{ramp:['#13261f','#2f5a3f','#7b9a4a','#d9b65a','#f5ecc4']},
- 'Néon nuit':{ramp:['#0d0b24','#3a1c71','#b0239a','#20d3c2','#f4f7c5']}
-};
-let theme='Affiche rétro';
-for(const n in T){const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',n===theme);
-  b.onclick=()=>{theme=n;for(const y of $('themes').children)y.setAttribute('aria-pressed',y===b);recolor()};$('themes').append(b)}
-
-function hueRot([r,g,b],deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a),k=(1-c)/3,q=Math.sqrt(1/3)*s;
-  return[r*(c+k)+g*(k-q)+b*(k+q),r*(k+q)+g*(c+k)+b*(k-q),r*(k-q)+g*(k+q)+b*(c+k)]}
-// Couleurs d'affiche imprimée : ombres claires, gris réchauffés, verts jaunis, bleus tirés vers la teinte de mer du style
-function adoucir([r,g,b],l,range,mer){
-  const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1))),n=110+137*Math.pow(u,.75);
-  let o=[r-l,g-l,b-l].map(v=>v*.72);const bleu=Math.max(0,Math.min(.85,(b-r-4)/45)),vert=Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-2)/25));
-  const lm=.3*mer[0]+.59*mer[1]+.11*mer[2],m=mer.map(v=>v-lm);
-  o=o.map((v,k)=>v+(m[k]*(1.1-.35*u)-v)*bleu+vert*[4,4,-9][k]+bleu*12+(1-bleu)*[5,0,-11][k]);
-  return o.map(v=>n+v)}
-function styled(c,who,range){
-  const t=T[theme],f=$('force').value/100;let[r,g,b]=c,l=.3*r+.59*g+.11*b,o=[r,g,b];
-  if(t.doux)o=adoucir(c,l,range,hex(t.mer||'#a4d6d6'));
-  else if(t.ramp){const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1)))*(t.ramp.length-1),i=Math.min(t.ramp.length-2,u|0),a=hex(t.ramp[i]),z=hex(t.ramp[i+1]);o=a.map((v,k)=>v+(z[k]-v)*(u-i));}
-  else{o=o.map(v=>l+(v-l)*(t.sat||1));if(t.con)o=o.map(v=>128+(v-128)*t.con);if(t.mix){const m=hex(t.mix[0]);o=o.map((v,k)=>v+(m[k]-v)*t.mix[1])}}
-  o=o.map((v,k)=>c[k]+(v-c[k])*f);
-  for(const set of [adj.all,adj[who]]){
-    if(set.hue)o=hueRot(o,set.hue);
-    const L=.3*o[0]+.59*o[1]+.11*o[2],s=1+(set.sat||0)/100,k=1+(set.contrast||0)/100;
-    o=o.map(v=>128+(L+(v-L)*s-128)*k+(set.light||0));
-    if(set.warm){o[0]+=set.warm;o[2]-=set.warm}
-  }
-  return o.map(v=>Math.max(0,Math.min(255,v)));
-}
-
-/* ---------- traitement d'image ---------- */
-function blur(a,r){const t=new Float32Array(N),o=new Float32Array(N),n=2*r+1;
-  for(let y=0;y<H;y++){const b=y*W;let s=0;for(let i=-r;i<=r;i++)s+=a[b+Math.min(W-1,Math.max(0,i))];
-    for(let x=0;x<W;x++){t[b+x]=s/n;s+=a[b+Math.min(W-1,x+r+1)]-a[b+Math.max(0,x-r)];}}
-  for(let x=0;x<W;x++){let s=0;for(let i=-r;i<=r;i++)s+=t[Math.min(H-1,Math.max(0,i))*W+x];
-    for(let y=0;y<H;y++){o[y*W+x]=s/n;s+=t[Math.min(H-1,y+r+1)*W+x]-t[Math.max(0,y-r)*W+x];}}
-  return o}
-function smoothLabels(raw,n,r){const z=new Uint8Array(N),best=new Float32Array(N).fill(-1);
-  for(let c=0;c<n;c++){const m=new Float32Array(N);let any=false;for(let p=0;p<N;p++)if(raw[p]===c){m[p]=1;any=true}
-    if(!any)continue;const b=blur(blur(m,r),r);for(let p=0;p<N;p++)if(b[p]>best[p]){best[p]=b[p];z[p]=c}}
-  return z}
-function kmeans(sm,sel,k){
-  const idx=[];for(let p=0;p<N;p+=97)if(sel(p))idx.push(p);if(idx.length<k)return null;
-  const L=p=>sm[p*3]+sm[p*3+1]+sm[p*3+2];idx.sort((a,b)=>L(a)-L(b));
-  const pal=[];for(let i=0;i<k;i++){const p=idx[(i+.5)*idx.length/k|0]*3;pal.push([sm[p],sm[p+1],sm[p+2]])}
-  const near=p=>{let b=0,bd=1e9;for(let i=0;i<k;i++){const c=pal[i],d=(sm[p*3]-c[0])**2+(sm[p*3+1]-c[1])**2+(sm[p*3+2]-c[2])**2;if(d<bd){bd=d;b=i}}return b};
-  for(let it=0;it<8;it++){const a=pal.map(()=>[0,0,0,0]);for(const p of idx){const t=a[near(p)];for(let c=0;c<3;c++)t[c]+=sm[p*3+c];t[3]++}
-    a.forEach((t,i)=>{if(t[3])pal[i]=[t[0]/t[3],t[1]/t[3],t[2]/t[3]]})}
-  return{pal,near}
-}
-// position de la photo dans le document
-// affiche verticale : la photo garde le bas et le ciel repeint se prolonge au-dessus
-const prolonge=()=>photo&&photo.ciel&&$('ciel').value!=='photo'&&$('prolonger').getAttribute('aria-pressed')==='true';
-function cadreHaut(){ // cherche, au plus près du cadrage voulu, une fenêtre dont le haut est du ciel ; sinon pas de prolongement
-  if(!prolonge()||photo.width/photo.height<=W/H)return null;
-  const k=Math.max(W/photo.width,.66*H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;if(h>=H||w<W-1)return null;
-  const c=photo.ciel,n=c.length,l=Math.max(1,Math.min(n,Math.ceil(W/w*n)+1)),veut=Math.max(0,Math.min(1,(focus[0]*w-W/2)/(w-W||1)-$('panx').value/100))*(n-l);let best=null,bd=1e9;
-  for(let i=0;i<=n-l;i++){let s=0;for(let j=0;j<l;j++)s+=c[i+j];if(s<l)continue;const d=Math.abs(i-veut);if(d<bd){bd=d;best=i}}
-  return best===null?null:{k,x:-best/n*w}}
-function place(){const ch=cadreHaut(),haute=!!ch,k=ch?ch.k:Math.max(W/photo.width,H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;
-  const at=(D,d,c,v)=>{const lo=Math.min(0,D-d),hi=Math.max(0,D-d),base=Math.max(lo,Math.min(hi,D/2-c*d));const p=base+v/100*Math.abs(D-d);return d>=D?Math.max(lo,Math.min(hi,p)):p};
-  return{x:haute?ch.x:at(W,w,focus[0],+$('panx').value),y:haute&&h<H?Math.max(0,Math.min(H-h,(H-h)*(1+$('pany').value/100))):at(H,h,focus[1],+$('pany').value),w,h}}
-function read(c){const t=mk(W,H),x=cx2(t),P=place();x.imageSmoothingEnabled=false;x.drawImage(c,P.x,P.y,P.w,P.h);return x.getImageData(0,0,W,H).data}
-
-function inpaint(rgb,hole){ // bouche un trou en diffusant les couleurs voisines
-  const s=5,w=Math.ceil(W/s),h=Math.ceil(H/s),v=new Float32Array(w*h*3),m=new Uint8Array(w*h);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=Math.min(H-1,y*s+2)*W+Math.min(W-1,x*s+2);m[y*w+x]=hole[p];for(let c=0;c<3;c++)v[(y*w+x)*3+c]=hole[p]?-1:rgb[p*4+c]}
-  const todo=[];for(let i=0;i<w*h;i++)if(m[i])todo.push(i);
-  let rest=todo.slice();
-  while(rest.length){const next=[],set=[];for(const i of rest){let n=0,a=[0,0,0];for(const j of [i-1,i+1,i-w,i+w])if(j>=0&&j<w*h&&v[j*3]>=0){n++;for(let c=0;c<3;c++)a[c]+=v[j*3+c]}
-      if(n)set.push([i,a.map(q=>q/n)]);else next.push(i)}
-    if(!set.length)break;for(const[i,a]of set)v.set(a,i*3);rest=next}
-  for(let it=0;it<60;it++)for(const i of todo){let n=0,a=[0,0,0];for(const j of [i-1,i+1,i-w,i+w])if(j>=0&&j<w*h){n++;for(let c=0;c<3;c++)a[c]+=v[j*3+c]}for(let c=0;c<3;c++)v[i*3+c]=a[c]/n}
-  const r=rng(5);
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(!hole[p])continue;const i=(y/s|0)*w+(x/s|0),g=(r()-.5)*8;for(let c=0;c<3;c++)rgb[p*4+c]=v[i*3+c]+g}
-}
-
-function effacerTexte(rgb,carte){ // dans la zone peinte, retire ce qui tranche sur la teinte dominante du panneau, puis rebouche
-  let x0=W,x1=-1,y0=H,y1=-1;for(let p=0;p<N;p++)if(carte[p*4+3]>128){const x=p%W,y=p/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
-  if(x1<0)return;
-  const g=Math.max(W,H)/1400,R=Math.round(20*g),pas=Math.max(2,Math.round(3*g)),c=Math.max(2,Math.round(4*g)),lum=p=>.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
-  const w=Math.ceil((x1-x0+1)/c)+1,h=Math.ceil((y1-y0+1)/c)+1,fond=new Float32Array(w*h),seuil=new Float32Array(w*h);
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const X=x0+i*c,Y=y0+j*c,v=[];
-    for(let b=-R;b<=R;b+=pas)for(let a=-R;a<=R;a+=pas){const x=X+a,y=Y+b;if(x<0||y<0||x>=W||y>=H)continue;const p=y*W+x;if(carte[p*4+3]>128)v.push(lum(p))}
-    if(v.length<4){fond[j*w+i]=-1;continue}v.sort((a,b)=>a-b);const m=v[v.length>>1],e=v.map(q=>Math.abs(q-m)).sort((a,b)=>a-b)[v.length*.4|0];fond[j*w+i]=m;seuil[j*w+i]=Math.max(9,Math.min(26,e*2.2))}
-  const enc=new Float32Array(N);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const p=y*W+x;if(carte[p*4+3]<=128)continue;const k=Math.round((y-y0)/c)*w+Math.round((x-x0)/c);if(fond[k]>=0&&Math.abs(lum(p)-fond[k])>seuil[k])enc[p]=1}
-  const large=Moteur.flou(enc,W,H,Math.round(2.5*g),1),trou=new Uint8Array(N);for(let p=0;p<N;p++)if(large[p]>.06&&carte[p*4+3]>128)trou[p]=1;
-  inpaint(rgb,trou)}
-function carteDetail(){ // réglage général, corrigé par les pinceaux « garder » et « simplifier »
-  const base=+$('ndetail').value/10,m=read(maps.detail),d=new Float32Array(N);let max=0;
-  for(let p=0;p<N;p++){d[p]=m[p*4+3]>128?(m[p*4]>128?1:0):base;if(d[p]>max)max=d[p]}
-  return max?Moteur.flou(d,W,H,4):null}
-function build(){ // étape lourde : formes, teintes et traits
-  if(!photo)return;
-  const t=mk(W,H),x=cx2(t),P=place();x.fillStyle='#e9e2d0';x.fillRect(0,0,W,H);x.drawImage(photo,P.x,P.y,P.w,P.h);
-  if(cadreHaut()&&P.y>0)x.drawImage(photo,0,0,photo.width,2,P.x,0,P.w,P.y+1);
-  const rgb=x.getImageData(0,0,W,H).data;
-  const er=read(maps.erase),hole=new Uint8Array(N);let holes=0;for(let p=0;p<N;p++)if(er[p*4+3]>128){hole[p]=1;holes++}
-  if(holes)inpaint(rgb,hole);
-  effacerTexte(rgb,read(maps.texte));
-  const fix=read(maps.fix),auto=maps.subject?read(maps.subject):null,raw=new Uint8Array(N);
-  for(let p=0;p<N;p++){raw[p]=fix[p*4+3]>128?(fix[p*4]>128?1:0):hole[p]?0:auto&&auto[p*4]>110?1:0}
-  const sub=smoothLabels(raw,2,3),s=+$('simp').value;
-  if($('dessin').value==='encre'){
-    art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:+$('ndet').value,simple:+$('nsimp').value,trait:+$('ntrait').value,finesse:+$('nfin').value,detail:carteDetail()})};
-    const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
-    const v=art.pal.map(c=>.3*c[0]+.59*c[1]+.11*c[2]);art.lum=lum;art.tone=blur(blur(lum,5),5);art.range=[Math.min(...v),Math.max(...v)];
-    const c=Ciel.reperer(rgb,W,H);art.ciel=c&&c.masque;if(art.ciel&&cadreHaut())art.ciel.fill(1,0,Math.max(0,Math.floor(P.y))*W);
-    recolor();return}
-  const ch=[0,1,2].map(c=>{const a=new Float32Array(N);for(let p=0;p<N;p++)a[p]=rgb[p*4+c];return a});
-  const soft=r=>{const b=ch.map(a=>blur(blur(a,r),r)),o=new Float32Array(N*3);for(let p=0;p<N;p++)for(let c=0;c<3;c++)o[p*3+c]=b[c][p];return o};
-  const fine=soft(Math.max(1,s>>1)),coarse=soft(s);
-  const F=kmeans(fine,p=>sub[p],+$('det').value),B=kmeans(coarse,p=>!sub[p],+$('detbg').value);
-  const nf=F?F.pal.length:0,pal=[...(F?F.pal:[]),...(B?B.pal:[])];
-  const l0=new Uint8Array(N);for(let p=0;p<N;p++)l0[p]=sub[p]&&F?F.near(p):nf+(B?B.near(p):0);
-  const lab=smoothLabels(l0,pal.length,Math.max(2,s-2));
-  for(let p=0;p<N;p++){if(sub[p]&&lab[p]>=nf&&F)lab[p]=F.near(p);else if(!sub[p]&&lab[p]<nf&&B)lab[p]=nf+B.near(p)}
-  // traits
-  const line=new Uint8Array(N),w=+$('lines').value,ow=+$('outline').value,dist=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);
-  const mark=(p,t,a)=>{const o=t>>1;for(let i=-o;i<t-o;i++)for(let j=-o;j<t-o;j++){const q=p+i+j*W;if(q>=0&&q<N&&line[q]<a)line[q]=a}};
-  for(let y=0;y<H-1;y++)for(let X=0;X<W-1;X++){const p=y*W+X;for(const n of [p+1,p+W]){
-    if(sub[p]!==sub[n]){if(ow)mark(p,ow,255);continue}
-    if(w&&lab[p]!==lab[n]&&dist(pal[lab[p]],pal[lab[n]])>(sub[p]?75:60))mark(p,sub[p]?w:Math.max(1,w-1),sub[p]?190:120)}}
-  const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
-  const fk=+$('fine').value;
-  if(fk){const a=blur(lum,1),b=blur(blur(lum,5),5),th=16-fk;for(let p=0;p<N;p++)if(sub[p]){const v=Math.min(1,Math.max(0,(b[p]-a[p]-th)/10))*205;if(v>line[p])line[p]=v}}
-  const tone=blur(blur(lum,s),s),v=[...pal.map(c=>.3*c[0]+.59*c[1]+.11*c[2])];
-  art={sub,lab,pal,nf,line,tone,lum,range:[Math.min(...v),Math.max(...v)]};
-  recolor();
-}
-
-const MAT={1:['#8cc4cd','#f2e9c3'],2:['#4f98a0','#6fb6ba','#9fd0cc','#dcebdd'],3:['#6f645f','#948780','#b7a89b','#d6c8b7'],4:['#cbb9a0','#dccbb2','#eaddc6','#f3e9d5'],5:['#6f7f55','#93a26b','#b6bf82','#d5d79c']};
-function flood(seed,key){ // forme connexe de même teinte
-  const m=new Uint8Array(N),st=[seed],l=key[seed];m[seed]=1;
-  while(st.length){const p=st.pop(),x=p%W;for(const q of [x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<N&&!m[q]&&key[q]===l){m[q]=1;st.push(q)}}
-  return m}
-function table(who,range){ // styled() précalculé sur une grille, pour colorer chaque point d'un dessin détaillé
-  const n=17,t=new Float32Array(n*n*n*3);for(let r=0,i=0;r<n;r++)for(let g=0;g<n;g++)for(let b=0;b<n;b++){const c=styled([r*255/16,g*255/16,b*255/16],who,range);t[i++]=c[0];t[i++]=c[1];t[i++]=c[2]}
-  return(r,g,b,o)=>{r/=15.9376;g/=15.9376;b/=15.9376;const R=r|0,G=g|0,B=b|0,x=r-R,y=g-G,z=b-B,i=((R*n+G)*n+B)*3,A=n*n*3,C=n*3;
-    for(let k=0;k<3;k++){const j=i+k;o[k]=((t[j]*(1-z)+t[j+3]*z)*(1-y)+(t[j+C]*(1-z)+t[j+C+3]*z)*y)*(1-x)+((t[j+A]*(1-z)+t[j+A+3]*z)*(1-y)+(t[j+A+C]*(1-z)+t[j+A+C+3]*z)*y)*x}}}
-function recolor(){ // étape rapide : couleurs
-  if(!art){compose();return}
-  const{sub,lab,pal,nf,line,tone,range}=art,cols=pal.map((c,i)=>styled(c,i<nf?'sub':'back',range));
-  const img=new ImageData(W,H),d=img.data,see=$('bg').value!=='photo';
-  const md=read(maps.mat),mat=new Uint8Array(N);for(let p=0;p<N;p++)if(md[p*4+3]>128)mat[p]=Math.round(md[p*4]/40);
-  const repeint=$('ciel').value!=='photo';let bordCiel=null;
-  if(repeint&&art.ciel)for(let p=0;p<N;p++)if(!mat[p]&&art.ciel[p])mat[p]=1;
-  for(let p=0;p<N;p++)if(mat[p]===6)mat[p]=0;
-  const q={};for(let m=2;m<=5;m++){const v=[];for(let p=0;p<N;p+=23)if(mat[p]===m)v.push(tone[p]);v.sort((a,b)=>a-b);q[m]=[.25,.6,.9].map(f=>v[v.length*f|0]||0)}
-  const mc={};for(let m=2;m<=5;m++)mc[m]=MAT[m].map(h=>styled(hex(h),'back',[90,230]));
-  const g=MAT[1].map(h=>styled(hex(h),'back',[90,230]));
-  let skyBottom=1;for(let p=0;p<N;p++)if(mat[p]===1)skyBottom=p/W|0;
-  let peint=null;const det=art.fin&&art.detail,tS=det&&table('sub',range),tF=det&&table('back',range),pt=[0,0,0];
-  if(repeint&&skyBottom>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(skyBottom=0;skyBottom<H-1&&a<n*.995;skyBottom++)a+=v[skyBottom];
-    const t=mk(W,H),x=cx2(t);Ciel.peindre(x,W,H,skyBottom,{teinte:$('ciel').value,nuages:+$('nuages').value,oiseaux:$('oiseaux').getAttribute('aria-pressed')==='true',graine});peint=x.getImageData(0,0,W,H).data;
-    const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bordCiel=Moteur.flou(f,W,H,4*Math.max(W,H)/1400)}
-  for(let p=0;p<N;p++){const o=p*4,m=mat[p];let c;
-    if(m===1&&peint)c=[peint[o],peint[o+1],peint[o+2]];
-    else if(m===1){const u=Math.min(1,(p/W|0)/skyBottom);c=[0,1,2].map(k=>g[0][k]+(g[1][k]-g[0][k])*u)}
-    else if(m){const t=q[m],v=tone[p];c=mc[m][v>t[2]?3:v>t[1]?2:v>t[0]?1:0]}
-    else{c=cols[lab[p]];if(art.nuance){const n=art.nuance,j=p*3;if(T[theme].doux){const v=(.3*n[j]+.59*n[j+1]+.11*n[j+2])*-.45;c=[c[0]+n[j]*.75+v,c[1]+n[j+1]*.75+v,c[2]+n[j+2]*.75+v]}else if(T[theme].ramp){const v=.3*n[j]+.59*n[j+1]+.11*n[j+2];c=[c[0]+v,c[1]+v,c[2]+v]}else c=[c[0]+n[j],c[1]+n[j+1],c[2]+n[j+2]]}
-      if(det&&det[p]>.004){const f=art.fin,j=p*3,q=det[p];(sub[p]?tS:tF)(f[j],f[j+1],f[j+2],pt);c=[c[0]+(pt[0]-c[0])*q,c[1]+(pt[1]-c[1])*q,c[2]+(pt[2]-c[2])*q]}}
-    d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=see&&!sub[p]&&!m?0:255}
-  // recolorations manuelles
-  const P=place(),paint=read(maps.paint);
-  for(const rc of recolors){const X=Math.round(P.x+rc.u*P.w),Y=Math.round(P.y+rc.v*P.h);if(X<0||Y<0||X>=W||Y>=H)continue;
-    const s=Y*W+X,c=hex(rc.color),m=rc.all?null:flood(s,lab),l=lab[s];
-    for(let p=0;p<N;p++)if(m?m[p]:lab[p]===l){d[p*4]=c[0];d[p*4+1]=c[1];d[p*4+2]=c[2];d[p*4+3]=255}}
-  for(let p=0;p<N;p++)if(paint[p*4+3]>128){d[p*4]=paint[p*4];d[p*4+1]=paint[p*4+1];d[p*4+2]=paint[p*4+2];d[p*4+3]=255}
-  // traits
-  const ink=hex($('ink').value);
-  for(let p=0;p<N;p++){let a=line[p]/255;if(!a)continue;if(mat[p]===1&&!(bordCiel&&bordCiel[p]<.98))continue;const o=p*4;if(!d[o+3]){if(!sub[p]&&(art.nuance||line[p]<255))continue;d[o+3]=255}
-    for(let k=0;k<3;k++)d[o+k]+=(ink[k]-d[o+k])*a}
-  artCanvas.width=W;artCanvas.height=H;const x=cx2(artCanvas);x.putImageData(img,0,0);
-  solCanvas=null;if(bordCiel){const c=new ImageData(new Uint8ClampedArray(d),W,H);for(let p=0;p<N;p++){let a=mat[p]===1?line[p]/255:1;c.data[p*4+3]=255*a}solCanvas=mk(W,H);cx2(solCanvas).putImageData(c,0,0)}
-  // matières : vaguelettes, grains, brins
-  const r=rng(99);x.lineCap='round';
-  for(let i=0;i<N/200;i++){const X=r()*W|0,Y=r()*H|0,m=mat[Y*W+X],k=r();if(m<2||X<20||X>W-20||mat[Y*W+X-18]!==m||mat[Y*W+X+18]!==m)continue;
-    x.beginPath();
-    if(m===2&&i%3===0){x.strokeStyle=k<.6?'rgba(250,248,230,.8)':'rgba(30,60,80,.45)';x.lineWidth=3;x.moveTo(X-8-k*20,Y);x.lineTo(X+8+k*20,Y)}
-    else if(m===4&&i%4===0){x.strokeStyle='rgba(120,100,80,.45)';x.lineWidth=2.5;x.moveTo(X-8,Y);x.quadraticCurveTo(X,Y+(k<.5?4:-3),X+8,Y)}
-    else if(m===5){x.strokeStyle='rgba(58,60,40,.7)';x.lineWidth=2;x.moveTo(X,Y);x.quadraticCurveTo(X+3,Y-12,X+(k-.5)*26,Y-16-k*14)}
-    else if(m===3&&i%12===0){x.strokeStyle='rgba(50,44,48,.55)';x.lineWidth=2.5;x.moveTo(X-15,Y-5);x.bezierCurveTo(X-4,Y+2,X+4,Y-5,X+15,Y+5+k*7)}
-    x.stroke()}
-  compose();
-}
-
-/* ---------- éléments décoratifs (dessins maison) ---------- */
-// chaque dessin tient dans un carré de -50 à 50
-const S={
- 'Nuage':x=>{x.beginPath();x.roundRect(-50,-4,100,16,8);for(const[a,b,r]of[[-22,-2,13],[2,-8,19],[25,-1,12]]){x.moveTo(a+r,b);x.arc(a,b,r,0,7)}x.fill()},
- 'Oiseaux':x=>{for(const[a,b,s]of[[-28,-10,16],[8,-30,11],[24,4,20],[-10,26,9]]){x.beginPath();x.moveTo(a-s,b-s*.3);x.quadraticCurveTo(a-s*.4,b-s*.7,a,b);x.quadraticCurveTo(a+s*.4,b-s*.7,a+s,b-s*.3);x.quadraticCurveTo(a+s*.3,b-s*.25,a,b+s*.3);x.quadraticCurveTo(a-s*.3,b-s*.25,a-s,b-s*.3);x.fill()}},
- 'Soleil':x=>{x.beginPath();x.arc(0,0,26,0,7);x.fill();x.lineWidth=5;x.lineCap='round';for(let i=0;i<12;i++){const a=i*Math.PI/6;x.beginPath();x.moveTo(Math.cos(a)*33,Math.sin(a)*33);x.lineTo(Math.cos(a)*47,Math.sin(a)*47);x.stroke()}},
- 'Phare':(x,c)=>{x.beginPath();x.moveTo(-14,50);x.lineTo(-8,-18);x.lineTo(8,-18);x.lineTo(14,50);x.fill();x.stroke();x.fillStyle='#3f7a68';x.fillRect(-12,-24,24,6);x.fillRect(-7,-38,14,14);x.beginPath();x.arc(0,-38,8,Math.PI,0);x.fill();x.fillRect(-1,-52,2,8)},
- 'Voilier':x=>{x.beginPath();x.moveTo(2,-50);x.lineTo(2,24);x.lineTo(36,22);x.fill();x.stroke();x.beginPath();x.moveTo(-3,-36);x.lineTo(-3,24);x.lineTo(-30,24);x.fill();x.stroke();x.fillStyle='#3a3234';x.beginPath();x.moveTo(-44,30);x.lineTo(44,30);x.lineTo(30,46);x.lineTo(-30,46);x.fill()},
- 'Herbes':(x,c)=>{const r=rng(8);for(let i=0;i<14;i++){const b=(r()-.5)*40,t=b+(r()-.5)*60,y=-40+r()*40;x.strokeStyle='#55603c';x.lineWidth=2;x.beginPath();x.moveTo(b,50);x.quadraticCurveTo(b,10,t,y);x.stroke();x.fillStyle=c;x.beginPath();x.ellipse(t,y-7,4.5,10,(t-b)/90,0,7);x.fill()}},
- 'Étoile':x=>{x.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?20:48;x.lineTo(Math.cos(a)*r,Math.sin(a)*r)}x.closePath();x.fill();x.stroke()},
- 'Cœur':x=>{x.beginPath();x.moveTo(0,40);x.bezierCurveTo(-70,-8,-30,-58,0,-20);x.bezierCurveTo(30,-58,70,-8,0,40);x.fill();x.stroke()},
- 'Médaillon':x=>{x.lineWidth=4;x.beginPath();x.arc(0,0,46,0,7);x.fill();x.stroke();x.lineWidth=1.5;x.beginPath();x.arc(0,0,39,0,7);x.stroke()},
- 'Ruban':x=>{x.beginPath();for(const p of[[-50,-12],[50,-12],[40,0],[50,12],[-50,12],[-40,0]])x.lineTo(...p);x.closePath();x.fill();x.stroke()},
- 'Vague':x=>{x.lineWidth=5;x.lineCap='round';for(let j=-1;j<2;j++){x.beginPath();x.moveTo(-45,j*14);for(let i=0;i<3;i++){const a=-45+i*30;x.quadraticCurveTo(a+8,j*14-10,a+15,j*14);x.quadraticCurveTo(a+22,j*14+10,a+30,j*14)}x.stroke()}},
- 'Verre':x=>{x.beginPath();x.moveTo(-24,-40);x.quadraticCurveTo(-24,6,0,6);x.quadraticCurveTo(24,6,24,-40);x.closePath();x.fill();x.stroke();x.lineWidth=4;x.beginPath();x.moveTo(0,6);x.lineTo(0,40);x.moveTo(-18,42);x.lineTo(18,42);x.stroke()}
-};
-function addItem(o){items.push(o);sel=o;fill();touch();compose()}
-for(const n in S){const b=document.createElement('button');b.textContent=n;b.onclick=()=>addItem({type:'st',name:n,x:.5+(items.length%3-1)*.18,y:.35+(items.length%4)*.1,size:n==='Médaillon'?40:18,rot:0,color:n==='Cœur'?'#d96a62':'#f6ecc6',flip:false});$('stickers').append(b)}
-
-const FONTS=['Saira Extra Condensed','Montserrat','Fira Sans Condensed','Bebas Neue','Abril Fatface','Playfair Display','Lobster','Pacifico','Caveat','Amatic SC','Permanent Marker','Righteous','Bungee','Monoton'];
-const addFont=n=>$('t_font').add(new Option(n,n));FONTS.forEach(addFont);
-
-function drawText(x,it,w){
-  const size=it.size/100*w;x.font=`${size}px "${it.font}",sans-serif`;x.textAlign='center';x.textBaseline='middle';x.lineJoin='round';
-  const chars=[...it.text],sp=it.space/200*size,ws=chars.map(c=>x.measureText(c).width+sp),total=ws.reduce((a,b)=>a+b,0)-sp;
-  const ang=it.curve/100*Math.PI*1.6,R=ang?total/ang:0;
-  const draw=(dx,dy,mode)=>{
-    const put=(t,a,b)=>{if(mode!=='edge')x.fillText(t,a,b);else x.strokeText(t,a,b)};
-    if(!ang&&!sp){put(it.text,dx,dy);return}
-    let u=-total/2;chars.forEach((c,i)=>{const m=u+(ws[i]-sp)/2;u+=ws[i];x.save();
-      if(ang){const a=m/R;x.translate(dx+R*Math.sin(a),dy+R*(1-Math.cos(a)));x.rotate(a)}else x.translate(dx+m,dy);put(c,0,0);x.restore()})};
-  if(it.fx==='bandeau'&&!ang){x.fillStyle=it.edge;x.fillRect(-total/2-size*.4,-size*.68,total+size*.8,size*1.36)}
-  if(it.fx==='ombre'){x.save();x.shadowColor='rgba(20,30,45,.3)';x.shadowOffsetX=size*.025;x.shadowOffsetY=size*.045;x.shadowBlur=size*.02;x.fillStyle=it.color;draw(0,0);x.restore()}
-  if(it.fx==='relief'){x.fillStyle=it.edge;for(let i=10;i>0;i--)draw(i*size*.008,i*size*.008)}
-  if(it.stroke){x.strokeStyle=it.edge;x.lineWidth=it.stroke/100*size*1.4;draw(0,0,'edge')}
-  x.fillStyle=it.color;draw(0,0);
-  return{w:total,h:size*1.3+Math.abs(ang?R*(1-Math.cos(ang/2)):0)};
-}
-
-/* ---------- composition ---------- */
-function background(x,w,h){
-  const m=$('bg').value,a=$('bg1').value,b=$('bg2').value;if(m==='photo')return;
-  x.fillStyle=a;x.fillRect(0,0,w,h);
-  if(m==='degrade'||m==='affiche'){const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,a);g.addColorStop(.85,b);x.fillStyle=g;x.fillRect(0,0,w,h)}
-  x.fillStyle=b;x.strokeStyle=b;
-  if(m==='rayons'){const R=w+h;for(let i=0;i<24;i+=2){x.beginPath();x.moveTo(w/2,h*.55);x.arc(w/2,h*.55,R,i*Math.PI/12,(i+1)*Math.PI/12);x.fill()}}
-  if(m==='pois')for(let j=0;j*w*.09<h+w*.1;j++)for(let i=0;i<13;i++){x.beginPath();x.arc(i*w*.09+(j%2)*w*.045,j*w*.09,w*.018,0,7);x.fill()}
-  if(m==='rayures')for(let i=-h;i<w;i+=w*.14){x.beginPath();x.moveTo(i,0);x.lineTo(i+w*.07,0);x.lineTo(i+w*.07+h,h);x.lineTo(i+h,h);x.fill()}
-  if(m==='vagues'){x.lineWidth=w*.008;x.lineCap='round';for(let j=0;j*w*.08<h;j++)for(let i=-1;i<10;i++){const X=i*w*.12+(j%2)*w*.06,Y=j*w*.08;x.beginPath();x.arc(X,Y,w*.045,.15*Math.PI,.85*Math.PI);x.stroke()}}
-  if(m==='affiche'){x.fillStyle='#f3c795';x.beginPath();x.arc(w/2,h*.44,Math.min(w,h)*.36,0,7);x.fill();x.fillStyle='#f6ecc6';x.strokeStyle='#f6ecc6';
-    for(let i=0;i<8;i++){x.save();x.translate(((i*.618+.08)%1)*w,h*(.08+((i*.427)%1)*.75));x.scale(w*(.0017+(i%3)*.0007),w*(.0017+(i%3)*.0007));x.shadowColor='rgba(60,60,90,.2)';x.shadowOffsetY=w*.004;S['Nuage'](x);x.restore()}}
-  if(m==='image'&&bgImage){const k=Math.max(w/bgImage.width,h/bgImage.height);x.drawImage(bgImage,(w-bgImage.width*k)/2,(h-bgImage.height*k)/2,bgImage.width*k,bgImage.height*k)}
-}
-const grainTile=(()=>{const c=mk(200,200),x=cx2(c),d=x.createImageData(200,200),r=rng(3);for(let i=0;i<40000;i++){const v=r()*255;d.data.set([v,v,v,255],i*4)}x.putImageData(d,0,0);return c})();
-function render(x,w,h,guides){
-  const round=$('format').value.endsWith('r');
-  x.save();x.clearRect(0,0,w,h);
-  if(round){x.beginPath();x.arc(w/2,h/2,Math.min(w,h)/2,0,7);x.clip()}
-  x.fillStyle='#f6f1e4';x.fillRect(0,0,w,h);
-  if(art){background(x,w,h);x.imageSmoothingQuality='high';x.drawImage(artCanvas,0,0,w,h)}
-  const g=+$('grain').value;
-  if(g){x.save();x.globalAlpha=g/200;x.globalCompositeOperation='overlay';x.scale(w/225,w/900);x.fillStyle=x.createPattern(grainTile,'repeat');x.fillRect(0,0,225,900*h/w);x.restore()}
-  const cache=solCanvas&&$('derriere').getAttribute('aria-pressed')==='true';
-  if(cache){for(const it of items)if(it.role==='titre'){x.save();x.translate(it.x*w,it.y*h);x.rotate(it.rot*Math.PI/180);it.box=drawText(x,it,w);x.restore()}x.drawImage(solCanvas,0,0,w,h)}
-  const f=+$('frame').value,t=$('fw').value/100*Math.min(w,h);
-  if(f){x.save();
-    const ring=(inset,width,color)=>{x.strokeStyle=color;x.lineWidth=width;x.beginPath();if(round)x.arc(w/2,h/2,Math.min(w,h)/2-inset-width/2,0,7);else x.rect(inset+width/2,inset+width/2,w-2*inset-width,h-2*inset-width);x.stroke()};
-    if(f===1)ring(0,t,'#fffdf6');if(f===3)ring(0,t,$('fc').value);if(f===2){ring(0,t,'#fffdf6');ring(t*1.3,t*.18,$('fc').value);ring(t*1.7,t*.08,$('fc').value)}
-    x.restore()}
-  for(const it of items){x.save();x.translate(it.x*w,it.y*h);x.rotate(it.rot*Math.PI/180);let box;
-    if(cache&&it.role==='titre')box=it.box;else if(it.type==='text')box=drawText(x,it,w);
-    else{const s=it.size/100*w;if(it.flip)x.scale(-1,1);
-      if(it.type==='img'){const hh=s*it.img.height/it.img.width;x.drawImage(it.img,-s/2,-hh/2,s,hh);box={w:s,h:hh}}
-      else{x.scale(s/100,s/100);x.fillStyle=it.color;x.strokeStyle=it.name==='Soleil'||it.name==='Vague'?it.color:'#3a3234';x.lineWidth=1.5;S[it.name](x,it.color);box={w:s,h:s}}}
-    it.box=box;x.restore();
-    if(guides&&it===sel&&(tab==='Texte'||tab==='Éléments')&&box){x.save();x.translate(it.x*w,it.y*h);x.rotate(it.rot*Math.PI/180);x.setLineDash([12,8]);x.lineWidth=3;x.strokeStyle='#ff4f7b';x.strokeRect(-box.w/2,-box.h/2,box.w,box.h);x.restore()}
-  }
-  x.restore();
-}
-let raf=0;
-function compose(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(view.width!==W||view.height!==H){view.width=W;view.height=H}render(vx,W,H,true)})}
-
-/* ---------- réglages ---------- */
-let timer=0;
-function later(fn,ms=200){clearTimeout(timer);timer=setTimeout(async()=>{msg('Dessin en cours…');await new Promise(r=>setTimeout(r,30));try{fn();msg(photo?'':'Choisissez une photo pour commencer.')}catch(e){msg('Erreur : '+e.message)}},ms)}
-for(const id of ['ndetail','nsimp','ndet','ntrait','nfin','zoom','panx','pany','simp','det','detbg','outline','lines','fine'])$(id).oninput=()=>later(build,350);
-for(const id of ['force','bg','ink'])$(id).oninput=()=>later(recolor,120);
-for(const id of ['bg1','bg2','grain','frame','fw','fc'])$(id).oninput=compose;
-for(const e of document.querySelectorAll('[data-adj]'))e.oninput=()=>{adj[$('target').value][e.dataset.adj]=+e.value;later(recolor,120)};
-const showAdj=()=>{for(const e of document.querySelectorAll('[data-adj]'))e.value=adj[$('target').value][e.dataset.adj]||0};
-$('target').oninput=showAdj;
-$('resetadj').onclick=()=>{adj.all={};adj.sub={};adj.back={};showAdj();later(recolor,0)};
-const showDessin=()=>{for(const d of document.querySelectorAll('[data-dessin]'))d.hidden=d.dataset.dessin!==$('dessin').value};
-$('dessin').oninput=()=>{showDessin();later(build,0)};
-const AIDE={texte:'Passez sur les mots seulement, sans toucher le bord du panneau. Le fond est reconstitué.',d1:'Passez sur un panneau, un visage ou une façade à garder précis.',d0:'Passez sur une zone trop chargée (foule, étalages) pour la calmer.',erase:'Efface tout ce que vous couvrez, objet compris.'};
-$('tool').oninput=()=>{touch();$('aide').textContent=AIDE[$('tool').value]||''};
-$('agrandir').onclick=()=>{const g=$('grand');g.width=W;g.height=H;render(g.getContext('2d'),W,H,false);$('loupe').hidden=false;const l=$('loupe');l.scrollLeft=(l.scrollWidth-l.clientWidth)/2};
-$('fermer').onclick=()=>{$('loupe').hidden=true};addEventListener('keydown',e=>{if(e.key==='Escape')$('loupe').hidden=true});
-function sizeDoc(){const[a,b]=$('format').value.replace('r','').split('x').map(Number),k=1400/Math.max(a,b);W=Math.round(a*k);H=Math.round(b*k);N=W*H}
-let formatChoisi=false;
-function formatAuto(){ // le format suit la photo et le style tant qu'on n'en a pas choisi un
-  if(formatChoisi||!photo)return;const q=photo.width/photo.height;$('format').value=prolonge()||q<.89?'3000x4000':q>1.12?'4000x3000':'2362x2362'}
-const cadrer=()=>{const f=$('format').value;formatAuto();if(f!==$('format').value){sizeDoc();reajuster();art=null}later(build,0)};
-$('prolonger').onclick=()=>{$('prolonger').setAttribute('aria-pressed',$('prolonger').getAttribute('aria-pressed')!=='true');cadrer()};
-$('format').oninput=()=>{formatChoisi=true;sizeDoc();reajuster();art=null;compose();later(build,50)};
-
-/* ---------- styles en un clic ---------- */
-let graine=1,preset=null,cadre=false;
-for(const k in Ciel.CIELS)$('ciel').add(new Option(Ciel.CIELS[k].nom,k));
-const ENCRE={dessin:'encre',ndetail:0,nsimp:5,ndet:18,ntrait:1,nfin:7,ink:'#474247',force:100,grain:10,frame:'0',bg:'photo',theme:'Affiche douce',police:'Fira Sans Condensed',corps:15,espace:3,encreTitre:'#fbeecb',haut:.17};
-const PRESETS={
- 'Glaz':{...ENCRE,ciel:'glaz'},
- 'Bleu ciel':{...ENCRE,ciel:'azur'},
- 'Rose':{...ENCRE,ciel:'rose',theme:'Douce et rosée'},
- 'Bleu du soir':{...ENCRE,ciel:'bleu',theme:'Douce et rosée'},
- 'Sans trait':{...ENCRE,ciel:'pur',nsimp:7,ntrait:0,frame:'1',fw:5,police:'Saira Extra Condensed',corps:17,espace:28,encreTitre:'#ffffff',haut:.16},
- 'Très détaillé':{...ENCRE,ciel:'azur',ndetail:9,nsimp:3,ndet:24},
- 'Couleurs photo':{...ENCRE,ciel:'photo',nsimp:4,ndet:22,ntrait:4,ink:'#3a3234',grain:8,theme:'Affiche rétro'}
-};
-const setTheme=n=>{theme=n;for(const y of $('themes').children)y.setAttribute('aria-pressed',y.textContent===n)};
-function choisir(n){preset=PRESETS[n];const cle=()=>['dessin','ndetail','nsimp','ndet','ntrait','nfin','format'].map(i=>$(i).value).join()+prolonge(),avant=cle();
-  for(const k in preset)if($(k)&&LOOK.includes(k))$(k).value=preset[k];setTheme(preset.theme);showDessin();
-  for(const y of $('presets').children)y.setAttribute('aria-pressed',y.textContent===n);
-  formatAuto();sizeDoc();cadre=prolonge();titrer();if(!art||avant!==cle()){art=null;later(build,0)}else later(recolor,0)}
-function ajuster(it){ // la plus grande taille qui tient dans l'affiche, selon son orientation
-  vx.save();vx.font=`100px "${it.font}",sans-serif`;const l=vx.measureText(it.text).width+([...it.text].length-1)*it.space/2;vx.restore();
-  it.size=it.auto=Math.min(it.corps,(W>H?46:62)/(l/100));touch();compose()}
-const reajuster=()=>{for(const it of items)if(it.corps&&it.size===it.auto)ajuster(it)}; // sauf si la taille a été réglée à la main
-function titrer(){ // le titre suit le style et se met à la largeur de l'affiche
-  for(const[id,role,y,taille,police]of[['titre','titre',preset.haut,preset.corps,preset.police],['soustitre','soustitre',preset.haut+.075,3.6,'Montserrat']]){
-    const texte=$(id).value.trim();let it=items.find(i=>i.role===role);
-    if(!texte){items=items.filter(i=>i!==it);continue}
-    if(!it){it={type:'text',role,curve:0,rot:0,stroke:0,x:.5,y,edge:'#26333a'};items.push(it)}
-    Object.assign(it,{text:role==='titre'?texte.toUpperCase():texte,font:police,color:preset.encreTitre,space:role==='titre'?preset.espace:12,fx:role==='titre'&&preset.frame==='0'?'ombre':'aucun'});
-    it.corps=taille;ajuster(it);document.fonts.load(`40px "${police}"`,it.text).then(()=>items.includes(it)&&it.font===police&&ajuster(it),()=>{})} // la mesure change quand la police arrive
-  touch();compose()}
-$('derriere').onclick=()=>{$('derriere').setAttribute('aria-pressed',$('derriere').getAttribute('aria-pressed')!=='true');compose()};
-$('titre').oninput=$('soustitre').oninput=titrer;
-for(const n in PRESETS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>choisir(n);$('presets').append(b)}
-$('ciel').oninput=()=>{const p=cadre;cadre=prolonge();p!==cadre?cadrer():later(recolor,0)};$('nuages').oninput=()=>later(recolor,120);
-$('autreciel').onclick=()=>{graine++;later(recolor,0)};
-$('oiseaux').onclick=()=>{$('oiseaux').setAttribute('aria-pressed',$('oiseaux').getAttribute('aria-pressed')!=='true');later(recolor,0)};
-
-/* ---------- texte et éléments ---------- */
-const keys={t_text:'text',t_font:'font',t_size:'size',t_space:'space',t_curve:'curve',t_rot:'rot',t_color:'color',t_edge:'edge',t_stroke:'stroke',t_fx:'fx',s_size:'size',s_rot:'rot',s_color:'color'};
-function fill(){if(!sel)return;for(const id in keys){if((id[0]==='t')===(sel.type==='text')&&sel[keys[id]]!==undefined)$(id).value=sel[keys[id]]}}
-for(const id in keys)$(id).oninput=async()=>{if(!sel||(id[0]==='t')!==(sel.type==='text'))return;const k=keys[id],v=$(id).value;sel[k]=['size','space','curve','rot','stroke'].includes(k)?+v:v;
-  if(sel.type==='text')try{await document.fonts.load(`40px "${sel.font}"`,sel.text)}catch{}compose()};
-async function addText(text,y){const it={type:'text',text,font:'Fira Sans Condensed',size:13,space:0,curve:0,rot:0,color:'#f4ecc2',edge:'#26333a',stroke:0,fx:'ombre',x:.5,y};addItem(it);try{await document.fonts.load('40px "'+it.font+'"',text)}catch{}compose()}
-$('addtext').onclick=()=>addText('VOTRE TEXTE',Math.min(.9,.12+items.filter(i=>i.type==='text').length*.14));
-const remove=()=>{items=items.filter(i=>i!==sel);sel=null;touch();compose()};$('del').onclick=$('del2').onclick=remove;
-$('flip').onclick=()=>{if(sel){sel.flip=!sel.flip;compose()}};
-$('fontfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const n=f.name.replace(/\.\w+$/,'').replace(/["\\]/g,'');
-  try{const face=new FontFace(n,await f.arrayBuffer());await face.load();document.fonts.add(face);addFont(n);$('t_font').value=n;$('t_font').oninput()}catch{msg('Police illisible.')}};
-async function loadImg(f){const u=URL.createObjectURL(f),i=new Image();i.src=u;await i.decode();URL.revokeObjectURL(u);return i}
-$('stfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const img=await loadImg(f);addItem({type:'img',img,x:.5,y:.5,size:30,rot:0,flip:false})}catch{msg('Image illisible.')}};
-$('bgfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{bgImage=await loadImg(f);$('bg').value='image';later(recolor,0)}catch{msg('Image illisible.')}};
-
-/* ---------- gestes sur l'image ---------- */
-let drag=null,stroke=null;
-const CARTES=['mat','paint','erase','fix','detail','texte'],LOURDES=['erase','fix','detail','texte']; // les secondes obligent à redessiner
-const at=e=>{const r=view.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
-const toPhoto=([X,Y])=>{const P=place();return[(X-P.x)/P.w,(Y-P.y)/P.h]};
-const snapshot=names=>{history.push({maps:names.map(name=>({name,data:cx2(maps[name]).getImageData(0,0,maps[name].width,maps[name].height)}))});if(history.length>8)history.shift()};
-function dab(a,b){
-  const c=maps[stroke.map],x=cx2(c),[u,v]=toPhoto(a),[s,t]=toPhoto(b),P=place(),r=$('brush').value/100*W*c.width/P.w;
-  x.save();x.lineCap=x.lineJoin='round';x.lineWidth=r*2;x.strokeStyle=stroke.style;x.globalCompositeOperation=stroke.clear?'destination-out':'source-over';
-  x.beginPath();x.moveTo(u*c.width,v*c.height);x.lineTo(s*c.width+.1,t*c.height);x.stroke();x.restore();
-  vx.save();vx.globalAlpha=.45;vx.lineCap='round';vx.lineWidth=$('brush').value/50*W;vx.strokeStyle=stroke.clear?'#fff':stroke.style;vx.beginPath();vx.moveTo(...a);vx.lineTo(b[0]+.1,b[1]);vx.stroke();vx.restore();
-}
-view.onpointerdown=e=>{
-  const p=at(e);
-  if(tab==='Texte'||tab==='Éléments'){
-    const hit=[...items].reverse().find(i=>i.box&&Math.abs(p[0]-i.x*W)<Math.max(40,i.box.w/2)&&Math.abs(p[1]-i.y*H)<Math.max(40,i.box.h/2));
-    if(hit){sel=hit;fill();drag={dx:hit.x*W-p[0],dy:hit.y*H-p[1]};view.setPointerCapture(e.pointerId);view.style.touchAction='none'}
-    compose();return}
-  const tool=$('tool').value;if(tab!=='Retouche'||!tool||!art)return;
-  if(tool==='fill'||tool==='fillall'){const[u,v]=toPhoto(p);recolors.push({u,v,color:$('pick').value,all:tool==='fillall'});history.push({recolor:true});later(recolor,0);return}
-  clearTimeout(timer);view.setPointerCapture(e.pointerId);
-  const k=tool==='paint'?{map:'paint',style:$('pick').value}:tool==='erase'?{map:'erase',style:'#ff5566'}:tool==='texte'?{map:'texte',style:'#ff5566'}:tool==='d1'?{map:'detail',style:'rgb(255,120,0)'}:tool==='d0'?{map:'detail',style:'rgb(0,120,255)'}:tool==='sub'?{map:'fix',style:'rgb(255,0,80)'}:tool==='back'?{map:'fix',style:'rgb(0,0,255)'}
-    :tool==='m0'?{map:'all',style:'#000',clear:true}:{map:'mat',style:`rgb(${tool[1]*40},${tool[1]*40},${tool[1]*40})`};
-  const list=k.map==='all'?CARTES:[k.map];snapshot(list);stroke={...k,list,last:p};
-  view.onpointermove({clientX:e.clientX,clientY:e.clientY});
-};
-view.onpointermove=e=>{
-  const p=at(e);
-  if(drag&&sel){sel.x=(p[0]+drag.dx)/W;sel.y=(p[1]+drag.dy)/H;compose()}
-  if(stroke){for(const m of stroke.list){stroke.map=m;dab(stroke.last,p)}stroke.last=p}
-};
-view.onpointerup=view.onpointercancel=()=>{drag=null;if(stroke){const heavy=stroke.list.some(m=>LOURDES.includes(m));stroke=null;later(heavy?build:recolor,250)}};
-$('undo').onclick=()=>{const h=history.pop();if(!h){msg('Rien à annuler.');return}if(h.recolor)recolors.pop();else for(const m of h.maps)cx2(maps[m.name]).putImageData(m.data,0,0);later(h.maps?.some(m=>LOURDES.includes(m.name))?build:recolor,0)};
-$('resetfix').onclick=()=>{if(!maps)return;for(const m of CARTES)cx2(maps[m]).clearRect(0,0,maps[m].width,maps[m].height);recolors=[];history=[];later(build,0)};
-$('sea').onclick=()=>{if(!art)return;later(()=>{
-  // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers
-  const lum=art.lum,row=[];for(let y=0;y<H;y++){let s=0,n=0;for(let x=0;x<W;x+=6){s+=lum[y*W+x];n++}row.push(s/n)}
-  let best=0,hor=H*.55|0;for(let y=H*.3|0;y<H*.75;y++){const d=Math.abs(row[y+6]-row[y-6]);if(d>best){best=d;hor=y}}
-  let sum=0,n=0;for(let p=hor*W;p<N;p+=7){sum+=lum[p];n++}const thr=sum/n*.75;
-  const sm=blur(lum,3),img=new ImageData(W,H);
-  for(let p=0;p<N;p++){const y=p/W|0,m=sm[p]<(y<hor?thr*.8:thr)?3:y<hor?1:y<hor+H*.09?2:4;img.data.set([m*40,m*40,m*40,255],p*4)}
-  const t=mk(W,H);cx2(t).putImageData(img,0,0);const P=place(),c=maps.mat,x=cx2(c),k=c.width/P.w;snapshot(['mat']);x.imageSmoothingEnabled=false;x.drawImage(t,-P.x*k,-P.y*k,W*k,H*k);recolor();
-  if(!items.some(i=>i.type==='st')){const add=(name,X,Y,size)=>items.push({type:'st',name,x:X,y:Y,size,rot:0,color:name==='Oiseaux'?'#2f2a2c':'#f6ecc6',flip:false});
-    const h=hor/H;add('Nuage',.22,h*.45,32);add('Nuage',.78,h*.62,40);add('Nuage',.55,h*.82,26);add('Oiseaux',.38,h*.68,22);compose()}
-},0)};
-
-/* ---------- détection du sujet ---------- */
-const script=src=>new Promise((ok,ko)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('chargement de '+src.split('/').pop()));document.head.append(e)});
-const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
-async function loadEngine(){
-  await script('ort.js');await script('wasm.js');await script('model.js');
-  ort.env.wasm.numThreads=1;const wasm=bytes(window.ORT_WASM),net=window.fetch.bind(window);
-  window.fetch=(u,o)=>String(u&&u.url||u).endsWith('.wasm')?Promise.resolve(new Response(wasm,{headers:{'Content-Type':'application/wasm'}})):net(u,o);
-  return ort.InferenceSession.create(bytes(window.MODEL),{executionProviders:['wasm']});
-}
-async function detect(img){
-  engine=engine||loadEngine();const session=await engine,Z=320,c=mk(Z,Z),x=cx2(c);x.drawImage(img,0,0,Z,Z);
-  const d=x.getImageData(0,0,Z,Z).data,t=new Float32Array(3*Z*Z),m=[.485,.456,.406],sd=[.229,.224,.225];
-  for(let p=0;p<Z*Z;p++)for(let k=0;k<3;k++)t[k*Z*Z+p]=(d[p*4+k]/255-m[k])/sd[k];
-  const res=await session.run({[session.inputNames[0]]:new ort.Tensor('float32',t,[1,3,Z,Z])}),o=res[session.outputNames[0]].data;
-  let lo=1e9,hi=-1e9;for(const v of o){lo=Math.min(lo,v);hi=Math.max(hi,v)}
-  const im=x.createImageData(Z,Z);for(let p=0;p<Z*Z;p++){const v=(o[p]-lo)/(hi-lo||1)*255;im.data.set([v,v,v,255],p*4)}x.putImageData(im,0,0);return c;
-}
-$('file').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;let img;try{img=await loadImg(f)}catch{msg('Photo illisible : essayez un JPEG ou un PNG.');return}
-  const k=Math.min(1,1400/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k);
-  maps={subject:null,fix:mk(w,h),mat:mk(w,h),paint:mk(w,h),erase:mk(w,h),detail:mk(w,h),texte:mk(w,h)};recolors=[];history=[];art=null;photo=img;
-  $('zoom').value=100;$('panx').value=0;$('pany').value=0;
-  {const w=640,h=Math.round(w*img.height/img.width),t=mk(w,h),x=cx2(t);x.drawImage(img,0,0,w,h);const c=Ciel.reperer(x.getImageData(0,0,w,h).data,w,h).masque;img.ciel=c&&Array.from({length:w},(_,i)=>c[4*w+i])}
-  formatAuto();sizeDoc();reajuster();cadre=prolonge();graine=1+f.size%997; // chaque photo a son propre ciel
-  msg('Détection du sujet… (un peu long la première fois)');await new Promise(r=>setTimeout(r,60));
-  let fail='';try{maps.subject=await detect(img)}catch(err){engine=null;fail=String(err&&err.message||err).slice(0,100)}
-  focus=[.5,.5];if(maps.subject){const d=cx2(maps.subject).getImageData(0,0,320,320).data;let n=0,a=0,b=0;for(let p=0;p<102400;p++)if(d[p*4]>128){n++;a+=p%320;b+=p/320|0}if(n)focus=[a/n/320,b/n/320]}
-  later(()=>{build();if(fail)setTimeout(()=>msg('Détection indisponible ('+fail+'). Utilisez « Ajouter au sujet ».'),50)},0);
-};
-
-/* ---------- mémoriser, enregistrer ---------- */
-const LOOK=['ciel','nuages','dessin','ndetail','nsimp','ndet','ntrait','nfin','simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
-$('store').onclick=()=>{try{localStorage.setItem('studio',JSON.stringify({theme,adj,v:Object.fromEntries(LOOK.map(i=>[i,$(i).value]))}));msg('Style mémorisé sur cet appareil.')}catch{msg('Mémorisation impossible ici.')}};
-$('recall').onclick=()=>{try{const d=JSON.parse(localStorage.getItem('studio'));if(!d){msg('Aucun style mémorisé.');return}for(const i in d.v)$(i).value=d.v[i];showDessin();Object.assign(adj,d.adj);theme=d.theme;for(const b of $('themes').children)b.setAttribute('aria-pressed',b.textContent===theme);showAdj();later(build,0)}catch{msg('Impossible de reprendre ce style.')}};
-async function send(c,name){const dl=await downloads,type=name.endsWith('png')?'image/png':'image/jpeg',blob=await new Promise(r=>c.toBlob(r,type,.94));
-  if(dl){try{await dl.save({filename:name,data:blob});msg('Image enregistrée.')}catch{msg('Enregistrement annulé ou refusé.')}return}
-  if(window.claude){msg('Enregistrement indisponible ici : appuyez longuement sur l\'image.');return} // page hébergée sans droit d'enregistrer
-  const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);msg('Image enregistrée dans vos téléchargements.')}
-const full=()=>{const[a,b]=$('format').value.replace('r','').split('x').map(Number),c=mk(a,b);render(c.getContext('2d'),a,b,false);return c};
-// pour l'impression, le dessin est recalculé deux fois plus fin que l'aperçu, puis l'aperçu est remis en place
-async function impression(){
-  const[a,b]=$('format').value.replace('r','').split('x').map(Number);if($('dessin').value!=='encre'||Math.max(a,b)<1800)return full();
-  msg('Dessin en haute définition… (jusqu\'à une minute)');await new Promise(r=>setTimeout(r,60));
-  const garde={W,H,art,c:artCanvas,sol:solCanvas};
-  try{W*=2;H*=2;N=W*H;artCanvas=mk(W,H);build();return full()}
-  finally{({W,H,art}=garde);N=W*H;artCanvas=garde.c;solCanvas=garde.sol;compose()}}
-$('save').onclick=async()=>{if(!art){msg('Choisissez d\'abord une photo.');return}$('save').disabled=true;
-  try{await send(await impression(),$('format').value.endsWith('r')?'illustration.png':'illustration.jpg')}catch(e){msg('Enregistrement impossible : '+e.message)}finally{$('save').disabled=false}};
-$('sheet').onclick=()=>{if(!art){msg('Choisissez d\'abord une photo.');return}
-  if(!$('format').value.startsWith('1181x1181')){msg('Choisissez d\'abord un format « Dessous de verre ».');return}
-  const one=full(),p=mk(2480,3508),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2480,3508);
-  for(let i=0;i<6;i++){const X=80+(i%2)*1160,Y=40+Math.floor(i/2)*1145;x.drawImage(one,X,Y,1122,1122)}send(p,'planche-dessous-de-verre.jpg')};
-sizeDoc();choisir('Glaz');
-</script>
+<script src="rendu.js"></script>
+<script src="biblio.js"></script>
+<script src="sujet.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

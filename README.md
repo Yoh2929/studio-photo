@@ -1,6 +1,17 @@
-# Studio photo en illustration
+# Studio photo en affiche
 
 Page web : ouvrir index.html via un serveur local (python3 -m http.server).
+
+index.html : les ecrans. style.css : l'apparence.
+app.js : l'application (reglages, historique, bibliotheque, gestes, export). Tout l'etat d'une photo tient dans un objet « e ».
+rendu.js : ambiances, textes, decors, cadres, composition finale.
+atelier.js : le calcul lourd, dans un Web Worker (ou dans la page si le navigateur les refuse).
+biblio.js : la bibliotheque, gardee dans le navigateur (IndexedDB).
+sujet.js : detection du sujet.
+
+Ajouter une ambiance : une ligne dans AMBIANCES (rendu.js), des couleurs seulement.
+Ajouter un reglage : une valeur dans DEFAUT (app.js) et un controle data-c="nom" dans index.html.
+
 moteur.js : le dessin « Encre et aplats » (couleurs, lissage, aplats, trait), independant de la page.
 ciel.js : reperage du ciel et ciel d'affiche (degrade, nuages, oiseaux).
 ort.js, wasm.js et model.js : moteur et modele de detection du sujet (u2netp, onnxruntime-web).
