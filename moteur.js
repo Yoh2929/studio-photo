@@ -29,10 +29,13 @@ const calme=(L,a,b)=>{const g=borne((Math.hypot(a,b)-1.2)/3.4,0,1),k=.45+.55*g+.
 
 /* ---------- flou ---------- */
 function flou(a,W,H,r,n=2){ // flou moyen, n passages
-  r=Math.max(1,Math.round(r));const k=1/(2*r+1);let s=a;
-  for(let q=0;q<n;q++){const t=new Float32Array(W*H),o=new Float32Array(W*H);
+  r=Math.max(1,Math.round(r));const k=1/(2*r+1);let s=a;const t=new Float32Array(W*H);
+  for(let q=0;q<n;q++){const o=new Float32Array(W*H);
     for(let y=0;y<H;y++){const b=y*W;let v=s[b]*r;for(let i=0;i<=r;i++)v+=s[b+Math.min(W-1,i)];
-      for(let x=0;x<W;x++){t[b+x]=v*k;v+=s[b+Math.min(W-1,x+r+1)]-s[b+Math.max(0,x-r)]}}
+      const g=Math.min(W,r),d=Math.max(g,W-r-1);let x=0; // le milieu de la ligne se passe de tests de bord
+      for(;x<g;x++){t[b+x]=v*k;v+=s[b+Math.min(W-1,x+r+1)]-s[b]}
+      for(let p=b+x,e=b+d;p<e;p++){t[p]=v*k;v+=s[p+r+1]-s[p-r]}
+      for(x=d;x<W;x++){t[b+x]=v*k;v+=s[b+W-1]-s[b+x-r]}}
     const v=new Float32Array(W);for(let x=0;x<W;x++){v[x]=t[x]*r;for(let i=0;i<=r;i++)v[x]+=t[Math.min(H-1,i)*W+x]}
     for(let y=0;y<H;y++){const b=y*W,p=Math.min(H-1,y+r+1)*W,m=Math.max(0,y-r)*W;for(let x=0;x<W;x++){o[b+x]=v[x]*k;v[x]+=t[p+x]-t[m+x]}}
     s=o}
@@ -69,8 +72,11 @@ function lisser(c,W,H,fl,rayon,ecart,tours){ // filtre bilatéral en travers pui
   for(let t=0;t<tours*2;t++){const l=new Float32Array(N),a=new Float32Array(N),b=new Float32Array(N),R=Math.min(31,Math.round(rayon*(t%2?1.4:1)));
     for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){
       const v=t%2?dir[p]:(dir[p]+32)%64,l0=L[p],a0=A[p],b0=B[p],sur=x>=R&&y>=R&&x<W-R&&y<H-R;let w=1,sl=l0,sa=a0,sb=b0;
-      for(let i=1,j=v*32+1;i<=R;i++,j++){const ox=OX[j],oy=OY[j],o=oy*W+ox;
-        for(let s=0;s<2;s++){if(!sur){const X=s?x-ox:x+ox,Y=s?y-oy:y+oy;if(X<0||Y<0||X>=W||Y>=H)continue}
+      if(sur)for(let i=1,j=v*32+1;i<=R;i++,j++){const o=OY[j]*W+OX[j];let q=p+o,e=L[q]-l0,f=A[q]-a0,h=B[q]-b0,u=(e*e+2*(f*f+h*h))*k;
+        if(u<1024){const g=EXP[u|0];w+=g;sl+=g*L[q];sa+=g*A[q];sb+=g*B[q]}
+        q=p-o;e=L[q]-l0;f=A[q]-a0;h=B[q]-b0;u=(e*e+2*(f*f+h*h))*k;if(u<1024){const g=EXP[u|0];w+=g;sl+=g*L[q];sa+=g*A[q];sb+=g*B[q]}}
+      else       for(let i=1,j=v*32+1;i<=R;i++,j++){const ox=OX[j],oy=OY[j],o=oy*W+ox;
+        for(let s=0;s<2;s++){const X=s?x-ox:x+ox,Y=s?y-oy:y+oy;if(X<0||Y<0||X>=W||Y>=H)continue;
           const q=s?p-o:p+o,e=L[q]-l0,f=A[q]-a0,h=B[q]-b0,u=(e*e+2*(f*f+h*h))*k;if(u>=1024)continue;const g=EXP[u|0];w+=g;sl+=g*L[q];sa+=g*A[q];sb+=g*B[q]}}
       l[p]=sl/w;a[p]=sa/w;b[p]=sb/w}
     L=l;A=a;B=b}

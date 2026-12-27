@@ -88,7 +88,7 @@ function commande(s,dejaLa,brouillon){ // tout ce qu'il faut à l'atelier ; n'en
 
 let atelier=null,envoyees={},vol=null,aFaire=false,suite=[],numero=0,fait='',minute=0;
 function demander(ms=0){ // redessine ce qui a changé ; un dessin dépassé est abandonné tout de suite
-  if(!pretADessiner)return;clearTimeout(minute);minute=setTimeout(()=>{aFaire=true;suite=[];
+  if(!pretADessiner)return;clearTimeout(minute);minute=setTimeout(()=>{aFaire=true;suite=[];if(recherche&&!veutObjets())arreterRecherche();if(tirage&&tirage.dessin!==cleDessin())jeterTirage();
     if(vol?.type==='dessin'&&vol.cle!==cleDessin()&&vol.cle!==fait&&!sansWorker){atelier.tuer();atelier=null;vol=null}
     avancer()},ms)}
 function avancer(){
@@ -100,7 +100,7 @@ function recevoir(r){
   if(r.erreur){occupe('');vol=null;atelier?.tuer();atelier=null;avis('Le dessin a échoué : '+r.erreur);return}
   if(!vol||r.id!==vol.id)return;
   if(vol.type==='dessin'){vue={image:r.image,sol:r.sol,ambiance:vol.ambiance};peindre();
-    if(r.etape==='final'){fait=vol.cle;vol=null;occupe('');if(!aFaire){vignettes();enregistrer();chercherObjets()}avancer()}
+    if(r.etape==='final'){fait=vol.cle;vol=null;occupe('');if(!aFaire){vignettes();enregistrer();chercherObjets();preparer()}avancer()}
     else occupe('Finitions…');return}
   const v=vol;vol=null;v.fait(r);avancer()}
 
@@ -296,9 +296,11 @@ $('sansretouche').onclick=()=>{noter('retouches');masques={};e.recolors=[];MASQU
 $('mer').onclick=()=>{if(!vue)return;suite.unshift({type:'mer',fait:r=>{noter('mer');const t=mk(r.W,r.H);t.getContext('2d').putImageData(new ImageData(r.mat,r.W,r.H),0,0);const c=copie('mat'),x=cx2(c),P=place(),k=c.width/P.w;x.imageSmoothingEnabled=false;x.drawImage(t,-P.x*k,-P.y*k,W*k,H*k);demander()}});avancer()};
 
 /* ---------- repérage des objets ---------- */
+const veutObjets=()=>e.riche&&e.objets;
+function arreterRecherche(){chercheur?.terminate();chercheur=recherche=null;if(!vol)occupe('')} // elle reprendra si ces contours sont redemandés
 let chercheur=null,recherche=null; // une seule recherche par photo : son résultat est gardé avec elle
 function chercherObjets(){
-  if(!photo||!fiche||!pretADessiner||!e.riche||!e.objets||photo.objets||photo.sansObjets||recherche?.photo===photo)return;
+  if(!photo||!fiche||!pretADessiner||!veutObjets()||photo.objets||photo.sansObjets||recherche?.photo===photo)return;
   const p=photo,f=fiche,k=1024/Math.max(p.width,p.height),w=Math.round(p.width*k/4)*4,h=Math.round(p.height*k/4)*4,c=mk(w,h),x=cx2(c);x.imageSmoothingQuality='high';x.drawImage(p,0,0,w,h);
   const m={rgba:x.getImageData(0,0,w,h).data,W:w,H:h},avance=a=>{if(photo===p&&!vol&&e.riche&&e.objets)occupe(`Contours des objets… ${Math.round(a*100)} %`)};
   chercheur?.terminate();chercheur=null;const moi={photo:p};recherche=moi;
@@ -307,7 +309,7 @@ function chercherObjets(){
     try{const w=chercheur=new Worker('reperage.js');w.onmessage=r=>{const d=r.data;if(d.avance!==undefined)avance(d.avance);else if(d.erreur){console.warn(d.erreur);secourir()}else if(d.carte)ok(d)};w.onerror=secourir;w.postMessage(m)}catch{secourir()}}))
   .then(async r=>{const o=mk(r.W,r.H),y=cx2(o),d=y.createImageData(r.W,r.H);for(let i=0;i<r.carte.length;i++){d.data[i*4]=d.data[i*4+1]=d.data[i*4+2]=r.carte[i];d.data[i*4+3]=255}y.putImageData(d,0,0);
     p.objets=o;f.objets=await enBlob(o,'image/png');if(photo===p){enregistrer();demander()}},q=>{p.sansObjets=true;console.warn(q);if(photo===p)avis('Les contours des objets n\'ont pas pu être tracés. Le reste du dessin est complet.')})
-  .finally(()=>{if(recherche===moi){recherche=null;chercheur?.terminate();chercheur=null;if(!vol)occupe('')}})}
+  .finally(()=>{if(recherche===moi){recherche=null;chercheur?.terminate();chercheur=null;if(!vol)occupe('');preparer()}})}
 
 /* ---------- bibliothèque ---------- */
 const enBlob=(c,type,q)=>new Promise(r=>c.toBlob(r,type,q));
@@ -323,7 +325,7 @@ function stockage(){$('stockage').textContent=Biblio.estDurable()?'Vos photos re
 function lister(){$('liste').replaceChildren(...Biblio.liste().map(f=>{const d=document.createElement('div'),b=document.createElement('button'),i=new Image(),o=document.createElement('button');d.className='photo';d.dataset.id=f.id;i.src=f.vignette;i.alt=f.nom;b.title=f.nom;b.setAttribute('aria-current',f===fiche);b.append(i);b.onclick=()=>{ouvrir(f.id);document.body.classList.remove('photos')};
   o.className='oter';o.textContent='×';o.setAttribute('aria-label','Retirer '+f.nom);o.onclick=()=>oter(f);d.append(b,o);return d}))}
 async function oter(f){await Biblio.retirer(f.id);const l=Biblio.liste();if(f===fiche){fiche=null;if(l[0])await ouvrir(l[0].id);else vider()}lister();avis('Photo retirée.','Annuler',async()=>{await Biblio.ecrire(f).catch(()=>{});lister();if(!fiche)ouvrir(f.id)})}
-function vider(){pretADessiner=false;photo=vue=null;atelier?.tuer();atelier=vol=null;aFaire=false;suite=[];occupe('');document.body.dataset.vide='';view.hidden=true;passe=[];futur=[];boutonsHistorique();accueil()}
+function vider(){jeterTirage();pretADessiner=false;photo=vue=null;atelier?.tuer();atelier=vol=null;aFaire=false;suite=[];occupe('');document.body.dataset.vide='';view.hidden=true;passe=[];futur=[];boutonsHistorique();accueil()}
 async function ajouter(liste){let premier=null,rates=0,rang=0;const debut=Date.now();
   for(const f of liste){if(!(f.type||'').startsWith('image/')&&!/\.(jpe?g|png|webp|gif|heic|avif)$/i.test(f.name)){rates++;continue}
     try{const i=await deFichier(f),c=mk(210,280),k=Math.max(210/i.width,280/i.height);c.getContext('2d').drawImage(i,(210-i.width*k)/2,(280-i.height*k)/2,i.width*k,i.height*k);
@@ -334,7 +336,7 @@ async function ajouter(liste){let premier=null,rates=0,rang=0;const debut=Date.n
 let ouverture=0;
 async function ouvrir(id){
   const f=Biblio.lire(id);if(!f||f===fiche)return;const jeton=++ouverture;if(fiche)await ecrire();if(jeton!==ouverture)return;
-  pretADessiner=false;clearTimeout(minute);if(vol){atelier.tuer();atelier=vol=null}aFaire=false;suite=[];
+  jeterTirage();if(recherche)arreterRecherche();pretADessiner=false;clearTimeout(minute);if(vol){atelier.tuer();atelier=vol=null}aFaire=false;suite=[];
   let p;try{p=await deFichier(f.photo)}catch{avis('Cette photo ne s\'ouvre plus.');return}if(jeton!==ouverture)return;
   const l=640,h=Math.round(l*p.height/p.width),t=mk(l,h),x=cx2(t);x.drawImage(p,0,0,l,h);const d=x.getImageData(0,0,l,h).data;let c=Ciel.reperer(d,l,h).masque;
   p.ciel=c&&Array.from({length:l},(_,i)=>c[Math.min(h-1,4)*l+i]);
@@ -374,15 +376,32 @@ async function envoyer(c,nom){const dl=await downloads,blob=await enBlob(c,nom.e
   if(dl){try{await dl.save({filename:nom,data:blob});avis('Image enregistrée.')}catch{avis('Enregistrement annulé.')}return}
   if(window.claude){avis('Le téléchargement n\'est pas disponible ici.');return}
   const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=nom;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);avis('Image enregistrée dans vos téléchargements.')}
-async function finale(){ // pour l'impression, le dessin est refait deux fois plus fin, à part : on peut continuer à travailler
-  if(recherche?.photo===photo){avis('Je finis les contours des objets, puis je prépare le fichier.');await recherche.fini;while(vol||aFaire||fait!==cleDessin())await attendre(200)}
-  const f=e.format.replace('r','').split('x').map(Number),etat=structuredClone(e),fi=fichiers,c=mk(...f);let v=vue;
-  if(Math.max(...f)>=1800){const[m,t]=commande(2,{},false);m.id=1;let p;v=await new Promise((ok,ko)=>{p=poste(r=>r.erreur?ko(new Error(r.erreur)):ok({image:r.image,sol:r.sol,ambiance:etat.ambiance}));p.envoyer(m,t)}).finally(()=>p.tuer());if(sansWorker){envoyees={};fait='';demander()}}
+// pour l'impression, le dessin est refait deux fois plus fin, à part. Sur ordinateur il est préparé dès que l'aperçu est fini :
+// le clic n'a plus qu'à l'enregistrer, et changer d'ambiance ne refait que les couleurs
+let tirage=null,minuteTirage=0;
+const tailleFichier=()=>e.format.replace('r','').split('x').map(Number),grandFichier=()=>Math.max(...tailleFichier())>=1800;
+const alAise=()=>!sansWorker&&innerWidth>=900&&(navigator.deviceMemory||8)>=8&&(navigator.hardwareConcurrency||4)>=4;
+const cleTirage=()=>JSON.stringify([cleDessin(),couleurs(e.ambiance),masques.mat?.v]);
+function jeterTirage(){clearTimeout(minuteTirage);const t=tirage;tirage=null;if(t&&!(t.attendu&&!t.fini)){t.poste.tuer();t.ko(new Error('dessin dépassé'))}} // un fichier demandé d'un clic va toujours au bout
+function tirer(){ // l'image fine de l'état actuel, déjà prête, en cours ou à lancer
+  const cle=cleTirage(),dessin=cleDessin();if(tirage?.cle===cle)return tirage.image;
+  if(tirage&&(tirage.dessin!==dessin||!tirage.fini||sansWorker))jeterTirage();
+  const t=tirage||{envoyees:{},dessin,numero:0},[m,l]=commande(2,t.envoyees,false),ambiance=e.ambiance;m.id=++t.numero;t.cle=cle;t.fini=t.attendu=false;
+  t.image=new Promise((ok,ko)=>{t.ok=ok;t.ko=ko});t.image.catch(()=>{});
+  if(!tirage){tirage=t;t.poste=poste(r=>{if(r.id&&r.id!==t.numero)return;if(r.erreur){if(tirage===t)tirage=null;t.poste.tuer();t.ko(new Error(r.erreur));return}t.fini=true;if(tirage!==t)t.poste.tuer();t.ok({image:r.image,sol:r.sol,ambiance:t.ambiance})})}
+  t.ambiance=ambiance;t.poste.envoyer(m,l);return t.image}
+function preparer(){clearTimeout(minuteTirage);if(!vue||!alAise()||!grandFichier())return;
+  minuteTirage=setTimeout(()=>{if(pretADessiner&&!vol&&!aFaire&&!recherche&&fait===cleDessin())tirer();else if(vol||aFaire)preparer()},1200)}
+async function finale(){
+  if(recherche?.photo===photo&&veutObjets()){avis('Je finis les contours des objets, puis je prépare le fichier.');
+    while(recherche?.photo===photo&&veutObjets()||vol?.type==='dessin'||aFaire||fait!==cleDessin())await attendre(200)}
+  const f=tailleFichier(),etat=structuredClone(e),fi=fichiers,c=mk(...f);c.nom=nomFichier();let v=vue;
+  if(grandFichier()){const image=tirer();tirage.attendu=true;v=await image;if(sansWorker){jeterTirage();envoyees={};fait='';demander()}else if(!alAise())jeterTirage();else if(tirage)tirage.attendu=false}
   composer(c.getContext('2d'),...f,v,etat,fi);return c}
-async function produire(b,nom,faire){if(!vue){avis('Ajoutez d\'abord une photo.');return}const t=b.textContent;b.disabled=true;b.textContent='Préparation…';try{const c=await faire();await envoyer(c,nom())}catch(x){avis('Téléchargement impossible : '+x.message)}finally{b.disabled=false;b.textContent=t}}
+async function produire(b,nom,faire){if(!vue){avis('Ajoutez d\'abord une photo.');return}const t=b.textContent;b.disabled=true;b.textContent='Préparation…';try{const c=await faire();await envoyer(c,nom(c.nom))}catch(x){avis('Téléchargement impossible : '+x.message)}finally{b.disabled=false;b.textContent=t}}
 const nomFichier=()=>{const t=e.items.find(i=>i.role==='titre')?.text||fiche.nom.replace(/\.\w+$/,'');return(t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'affiche')+'-'+e.ambiance.toLowerCase().normalize('NFD').replace(/[^a-z]+/g,'-')};
-$('telecharger').onclick=()=>produire($('telecharger'),()=>nomFichier()+(e.format.endsWith('r')?'.png':'.jpg'),finale);
-$('planche').onclick=()=>produire($('planche'),()=>nomFichier()+'-planche.jpg',async()=>{const un=await finale(),p=mk(2480,3508),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2480,3508);for(let i=0;i<6;i++)x.drawImage(un,80+(i%2)*1160,40+(i>>1)*1145,1122,1122);return p});
+$('telecharger').onclick=()=>produire($('telecharger'),n=>n+(e.format.endsWith('r')?'.png':'.jpg'),finale);
+$('planche').onclick=()=>produire($('planche'),n=>n+'-planche.jpg',async()=>{const un=await finale(),p=mk(2480,3508),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2480,3508);for(let i=0;i<6;i++)x.drawImage(un,80+(i%2)*1160,40+(i>>1)*1145,1122,1122);p.nom=un.nom;return p});
 
 /* ---------- clavier et démarrage ---------- */
 addEventListener('keydown',x=>{if(x.key==='Escape'){if(tous('.plein').some(p=>!p.hidden))fermer();else if(outil)prendre('');return}
