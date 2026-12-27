@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo en affiche illustrée</title>
 <meta name="claude:search" content="Un studio qui transforme une photo en illustration : styles de couleurs, détection du sujet, retouches au doigt, textes, éléments décoratifs et formats d'impression comme affiche, carte ou dessous de verre.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Amatic+SC:wght@700&family=Bebas+Neue&family=Bungee&family=Caveat:wght@700&family=Fira+Sans+Condensed:wght@800&family=Lobster&family=Monoton&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:wght@800&family=Righteous&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Amatic+SC:wght@700&family=Bebas+Neue&family=Bungee&family=Caveat:wght@700&family=Fira+Sans+Condensed:wght@800&family=Lobster&family=Montserrat:wght@300&family=Monoton&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:wght@800&family=Righteous&family=Saira+Extra+Condensed:wght@200&display=swap">
 <style>
 :root{--bg:#f6f1e4;--fg:#26333a;--card:#fffdf6;--ac:#2f6f73;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#1c2427;--fg:#eee8d8;--card:#263135;--ac:#7fc0bd;color-scheme:dark}}
@@ -34,6 +34,12 @@ h2{font-size:15px;margin:16px 0 0}
 
 <section data-tab="Photo">
 <label>Photo (elle reste sur votre appareil)<input type="file" id="file" accept="image/*"></label>
+<h2>Style en un clic</h2>
+<div class="grid" id="presets"></div>
+<label>Titre (facultatif)<input type="text" id="titre" maxlength="30" placeholder="PLOUESCAT"></label>
+<label>Sous-titre (facultatif)<input type="text" id="soustitre" maxlength="40"></label>
+<h2>Cadrage et dessin</h2>
+<div class="row"><button id="prolonger" aria-pressed="true">Affiche verticale, ciel prolongé</button></div>
 <label>Zoom<input type="range" id="zoom" min="50" max="300" value="100"></label>
 <label>Position gauche / droite<input type="range" id="panx" min="-100" max="100" value="0"></label>
 <label>Position haut / bas<input type="range" id="pany" min="-100" max="100" value="0"></label>
@@ -57,6 +63,9 @@ h2{font-size:15px;margin:16px 0 0}
 <section data-tab="Style" hidden>
 <div class="grid" id="themes"></div>
 <label>Force du style<input type="range" id="force" min="0" max="100" value="100"></label>
+<label>Ciel<select id="ciel"><option value="photo">Celui de la photo</option></select></label>
+<label>Nuages<input type="range" id="nuages" min="0" max="10" value="7"></label>
+<div class="row"><button id="autreciel">Autres nuages</button><button id="oiseaux" aria-pressed="true">Oiseaux</button></div>
 <label>Fond<select id="bg"><option value="photo">Celui de la photo</option><option value="uni">Couleur unie</option><option value="degrade">Dégradé</option><option value="rayons">Rayons rétro</option><option value="affiche">Ciel, soleil et nuages</option><option value="vagues">Vagues</option><option value="pois">Pois</option><option value="rayures">Rayures</option><option value="image">Une autre image</option></select></label>
 <div class="row">Couleurs du fond <input type="color" id="bg1" value="#8cc4cd"><input type="color" id="bg2" value="#f2e9c3"></div>
 <label>Image de fond<input type="file" id="bgfile" accept="image/*"></label>
@@ -85,7 +94,8 @@ h2{font-size:15px;margin:16px 0 0}
 <option value="erase">Effacer un élément</option>
 <option value="sub">Ajouter au sujet</option>
 <option value="back">Retirer du sujet</option>
-<option value="m1">Remplacer par : ciel</option>
+<option value="m1">Ajouter au ciel</option>
+<option value="m6">Retirer du ciel</option>
 <option value="m2">Remplacer par : mer</option>
 <option value="m3">Remplacer par : rochers</option>
 <option value="m4">Remplacer par : sable</option>
@@ -129,6 +139,7 @@ h2{font-size:15px;margin:16px 0 0}
 </section>
 </main>
 <script src="moteur.js"></script>
+<script src="ciel.js"></script>
 <script>
 const $=id=>document.getElementById(id),view=$('view'),vx=view.getContext('2d');
 const msg=t=>$('msg').textContent=t;
@@ -157,6 +168,8 @@ function touch(){view.style.touchAction=(tab==='Retouche'&&$('tool').value)||((t
 
 /* ---------- styles ---------- */
 const T={
+ 'Affiche douce':{doux:1},
+ 'Douce et rosée':{doux:1,mer:'#aeb6cb'},
  'Affiche rétro':{mix:['#f9ead6',.16],sat:1.25},
  'Naturel':{sat:1.1},
  'Bande dessinée':{sat:1.6,con:1.2},
@@ -176,9 +189,17 @@ for(const n in T){const b=document.createElement('button');b.textContent=n;b.set
 
 function hueRot([r,g,b],deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a),k=(1-c)/3,q=Math.sqrt(1/3)*s;
   return[r*(c+k)+g*(k-q)+b*(k+q),r*(k+q)+g*(c+k)+b*(k-q),r*(k-q)+g*(k+q)+b*(c+k)]}
+// Couleurs d'affiche imprimée : ombres claires, gris réchauffés, verts jaunis, bleus tirés vers la teinte de mer du style
+function adoucir([r,g,b],l,range,mer){
+  const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1))),n=110+137*Math.pow(u,.75);
+  let o=[r-l,g-l,b-l].map(v=>v*.72);const bleu=Math.max(0,Math.min(.85,(b-r-4)/45)),vert=Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-2)/25));
+  const lm=.3*mer[0]+.59*mer[1]+.11*mer[2],m=mer.map(v=>v-lm);
+  o=o.map((v,k)=>v+(m[k]*(1.1-.35*u)-v)*bleu+vert*[4,4,-9][k]+bleu*12+(1-bleu)*[5,0,-11][k]);
+  return o.map(v=>n+v)}
 function styled(c,who,range){
   const t=T[theme],f=$('force').value/100;let[r,g,b]=c,l=.3*r+.59*g+.11*b,o=[r,g,b];
-  if(t.ramp){const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1)))*(t.ramp.length-1),i=Math.min(t.ramp.length-2,u|0),a=hex(t.ramp[i]),z=hex(t.ramp[i+1]);o=a.map((v,k)=>v+(z[k]-v)*(u-i));}
+  if(t.doux)o=adoucir(c,l,range,hex(t.mer||'#a4d6d6'));
+  else if(t.ramp){const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1)))*(t.ramp.length-1),i=Math.min(t.ramp.length-2,u|0),a=hex(t.ramp[i]),z=hex(t.ramp[i+1]);o=a.map((v,k)=>v+(z[k]-v)*(u-i));}
   else{o=o.map(v=>l+(v-l)*(t.sat||1));if(t.con)o=o.map(v=>128+(v-128)*t.con);if(t.mix){const m=hex(t.mix[0]);o=o.map((v,k)=>v+(m[k]-v)*t.mix[1])}}
   o=o.map((v,k)=>c[k]+(v-c[k])*f);
   for(const set of [adj.all,adj[who]]){
@@ -211,9 +232,11 @@ function kmeans(sm,sel,k){
   return{pal,near}
 }
 // position de la photo dans le document
-function place(){const k=Math.max(W/photo.width,H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;
+// affiche verticale : la photo garde le bas et le ciel repeint se prolonge au-dessus
+const prolonge=()=>photo&&photo.ciel&&$('ciel').value!=='photo'&&$('prolonger').getAttribute('aria-pressed')==='true';
+function place(){const haute=prolonge()&&photo.width/photo.height>W/H,k=Math.max(W/photo.width,(haute?.66:1)*H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;
   const at=(D,d,c,v)=>{const lo=Math.min(0,D-d),hi=Math.max(0,D-d),base=Math.max(lo,Math.min(hi,D/2-c*d));const p=base+v/100*Math.abs(D-d);return d>=D?Math.max(lo,Math.min(hi,p)):p};
-  return{x:at(W,w,focus[0],+$('panx').value),y:at(H,h,focus[1],+$('pany').value),w,h}}
+  return{x:at(W,w,focus[0],+$('panx').value),y:haute&&h<H?Math.max(0,Math.min(H-h,(H-h)*(1+$('pany').value/100))):at(H,h,focus[1],+$('pany').value),w,h}}
 function read(c){const t=mk(W,H),x=cx2(t),P=place();x.imageSmoothingEnabled=false;x.drawImage(c,P.x,P.y,P.w,P.h);return x.getImageData(0,0,W,H).data}
 
 function inpaint(rgb,hole){ // bouche un trou en diffusant les couleurs voisines
@@ -232,6 +255,7 @@ function inpaint(rgb,hole){ // bouche un trou en diffusant les couleurs voisines
 function build(){ // étape lourde : formes, teintes et traits
   if(!photo)return;
   const t=mk(W,H),x=cx2(t),P=place();x.fillStyle='#e9e2d0';x.fillRect(0,0,W,H);x.drawImage(photo,P.x,P.y,P.w,P.h);
+  if(prolonge()&&P.y>0)x.drawImage(photo,0,0,photo.width,2,P.x,0,P.w,P.y+1);
   const rgb=x.getImageData(0,0,W,H).data;
   const er=read(maps.erase),hole=new Uint8Array(N);let holes=0;for(let p=0;p<N;p++)if(er[p*4+3]>128){hole[p]=1;holes++}
   if(holes)inpaint(rgb,hole);
@@ -242,6 +266,7 @@ function build(){ // étape lourde : formes, teintes et traits
     art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:+$('ndet').value,simple:+$('nsimp').value,trait:+$('ntrait').value,finesse:+$('nfin').value})};
     const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
     const v=art.pal.map(c=>.3*c[0]+.59*c[1]+.11*c[2]);art.lum=lum;art.tone=blur(blur(lum,5),5);art.range=[Math.min(...v),Math.max(...v)];
+    const c=Ciel.reperer(rgb,W,H);art.ciel=c&&c.masque;
     recolor();return}
   const ch=[0,1,2].map(c=>{const a=new Float32Array(N);for(let p=0;p<N;p++)a[p]=rgb[p*4+c];return a});
   const soft=r=>{const b=ch.map(a=>blur(blur(a,r),r)),o=new Float32Array(N*3);for(let p=0;p<N;p++)for(let c=0;c<3;c++)o[p*3+c]=b[c][p];return o};
@@ -275,14 +300,22 @@ function recolor(){ // étape rapide : couleurs
   const{sub,lab,pal,nf,line,tone,range}=art,cols=pal.map((c,i)=>styled(c,i<nf?'sub':'back',range));
   const img=new ImageData(W,H),d=img.data,see=$('bg').value!=='photo';
   const md=read(maps.mat),mat=new Uint8Array(N);for(let p=0;p<N;p++)if(md[p*4+3]>128)mat[p]=Math.round(md[p*4]/40);
+  const repeint=$('ciel').value!=='photo';let bordCiel=null;
+  if(repeint&&art.ciel)for(let p=0;p<N;p++)if(!mat[p]&&art.ciel[p])mat[p]=1;
+  for(let p=0;p<N;p++)if(mat[p]===6)mat[p]=0;
   const q={};for(let m=2;m<=5;m++){const v=[];for(let p=0;p<N;p+=23)if(mat[p]===m)v.push(tone[p]);v.sort((a,b)=>a-b);q[m]=[.25,.6,.9].map(f=>v[v.length*f|0]||0)}
   const mc={};for(let m=2;m<=5;m++)mc[m]=MAT[m].map(h=>styled(hex(h),'back',[90,230]));
   const g=MAT[1].map(h=>styled(hex(h),'back',[90,230]));
   let skyBottom=1;for(let p=0;p<N;p++)if(mat[p]===1)skyBottom=p/W|0;
+  let peint=null;
+  if(repeint&&skyBottom>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(skyBottom=0;skyBottom<H-1&&a<n*.995;skyBottom++)a+=v[skyBottom];
+    const t=mk(W,H),x=cx2(t);Ciel.peindre(x,W,H,skyBottom,{teinte:$('ciel').value,nuages:+$('nuages').value,oiseaux:$('oiseaux').getAttribute('aria-pressed')==='true',graine});peint=x.getImageData(0,0,W,H).data;
+    const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bordCiel=Moteur.flou(f,W,H,4*Math.max(W,H)/1400)}
   for(let p=0;p<N;p++){const o=p*4,m=mat[p];let c;
-    if(m===1){const u=Math.min(1,(p/W|0)/skyBottom);c=[0,1,2].map(k=>g[0][k]+(g[1][k]-g[0][k])*u)}
+    if(m===1&&peint)c=[peint[o],peint[o+1],peint[o+2]];
+    else if(m===1){const u=Math.min(1,(p/W|0)/skyBottom);c=[0,1,2].map(k=>g[0][k]+(g[1][k]-g[0][k])*u)}
     else if(m){const t=q[m],v=tone[p];c=mc[m][v>t[2]?3:v>t[1]?2:v>t[0]?1:0]}
-    else{c=cols[lab[p]];if(art.nuance){const n=art.nuance,j=p*3;if(T[theme].ramp){const v=.3*n[j]+.59*n[j+1]+.11*n[j+2];c=[c[0]+v,c[1]+v,c[2]+v]}else c=[c[0]+n[j],c[1]+n[j+1],c[2]+n[j+2]]}}
+    else{c=cols[lab[p]];if(art.nuance){const n=art.nuance,j=p*3;if(T[theme].doux){const v=(.3*n[j]+.59*n[j+1]+.11*n[j+2])*-.45;c=[c[0]+n[j]*.75+v,c[1]+n[j+1]*.75+v,c[2]+n[j+2]*.75+v]}else if(T[theme].ramp){const v=.3*n[j]+.59*n[j+1]+.11*n[j+2];c=[c[0]+v,c[1]+v,c[2]+v]}else c=[c[0]+n[j],c[1]+n[j+1],c[2]+n[j+2]]}}
     d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=see&&!sub[p]&&!m?0:255}
   // recolorations manuelles
   const P=place(),paint=read(maps.paint);
@@ -292,7 +325,7 @@ function recolor(){ // étape rapide : couleurs
   for(let p=0;p<N;p++)if(paint[p*4+3]>128){d[p*4]=paint[p*4];d[p*4+1]=paint[p*4+1];d[p*4+2]=paint[p*4+2];d[p*4+3]=255}
   // traits
   const ink=hex($('ink').value);
-  for(let p=0;p<N;p++){let a=line[p]/255;if(!a)continue;if(mat[p]===1)continue;const o=p*4;if(!d[o+3]){if(!sub[p]&&(art.nuance||line[p]<255))continue;d[o+3]=255}
+  for(let p=0;p<N;p++){let a=line[p]/255;if(!a)continue;if(mat[p]===1&&!(bordCiel&&bordCiel[p]<.98))continue;const o=p*4;if(!d[o+3]){if(!sub[p]&&(art.nuance||line[p]<255))continue;d[o+3]=255}
     for(let k=0;k<3;k++)d[o+k]+=(ink[k]-d[o+k])*a}
   artCanvas.width=W;artCanvas.height=H;const x=cx2(artCanvas);x.putImageData(img,0,0);
   // matières : vaguelettes, grains, brins
@@ -326,7 +359,7 @@ const S={
 function addItem(o){items.push(o);sel=o;fill();touch();compose()}
 for(const n in S){const b=document.createElement('button');b.textContent=n;b.onclick=()=>addItem({type:'st',name:n,x:.5+(items.length%3-1)*.18,y:.35+(items.length%4)*.1,size:n==='Médaillon'?40:18,rot:0,color:n==='Cœur'?'#d96a62':'#f6ecc6',flip:false});$('stickers').append(b)}
 
-const FONTS=['Fira Sans Condensed','Bebas Neue','Abril Fatface','Playfair Display','Lobster','Pacifico','Caveat','Amatic SC','Permanent Marker','Righteous','Bungee','Monoton'];
+const FONTS=['Saira Extra Condensed','Montserrat','Fira Sans Condensed','Bebas Neue','Abril Fatface','Playfair Display','Lobster','Pacifico','Caveat','Amatic SC','Permanent Marker','Righteous','Bungee','Monoton'];
 const addFont=n=>$('t_font').add(new Option(n,n));FONTS.forEach(addFont);
 
 function drawText(x,it,w){
@@ -339,7 +372,7 @@ function drawText(x,it,w){
     let u=-total/2;chars.forEach((c,i)=>{const m=u+(ws[i]-sp)/2;u+=ws[i];x.save();
       if(ang){const a=m/R;x.translate(dx+R*Math.sin(a),dy+R*(1-Math.cos(a)));x.rotate(a)}else x.translate(dx+m,dy);put(c,0,0);x.restore()})};
   if(it.fx==='bandeau'&&!ang){x.fillStyle=it.edge;x.fillRect(-total/2-size*.4,-size*.68,total+size*.8,size*1.36)}
-  if(it.fx==='ombre'){x.save();x.shadowColor='rgba(20,30,45,.45)';x.shadowOffsetX=size*.025;x.shadowOffsetY=size*.045;x.shadowBlur=size*.02;x.fillStyle=it.color;draw(0,0);x.restore()}
+  if(it.fx==='ombre'){x.save();x.shadowColor='rgba(20,30,45,.3)';x.shadowOffsetX=size*.025;x.shadowOffsetY=size*.045;x.shadowBlur=size*.02;x.fillStyle=it.color;draw(0,0);x.restore()}
   if(it.fx==='relief'){x.fillStyle=it.edge;for(let i=10;i>0;i--)draw(i*size*.008,i*size*.008)}
   if(it.stroke){x.strokeStyle=it.edge;x.lineWidth=it.stroke/100*size*1.4;draw(0,0,'edge')}
   x.fillStyle=it.color;draw(0,0);
@@ -368,7 +401,7 @@ function render(x,w,h,guides){
   x.fillStyle='#f6f1e4';x.fillRect(0,0,w,h);
   if(art){background(x,w,h);x.imageSmoothingQuality='high';x.drawImage(artCanvas,0,0,w,h)}
   const g=+$('grain').value;
-  if(g){x.save();x.globalAlpha=g/200;x.globalCompositeOperation='overlay';x.scale(w/900,w/900);x.fillStyle=x.createPattern(grainTile,'repeat');x.fillRect(0,0,900,900*h/w);x.restore()}
+  if(g){x.save();x.globalAlpha=g/200;x.globalCompositeOperation='overlay';x.scale(w/225,w/900);x.fillStyle=x.createPattern(grainTile,'repeat');x.fillRect(0,0,225,900*h/w);x.restore()}
   const f=+$('frame').value,t=$('fw').value/100*Math.min(w,h);
   if(f){x.save();
     const ring=(inset,width,color)=>{x.strokeStyle=color;x.lineWidth=width;x.beginPath();if(round)x.arc(w/2,h/2,Math.min(w,h)/2-inset-width/2,0,7);else x.rect(inset+width/2,inset+width/2,w-2*inset-width,h-2*inset-width);x.stroke()};
@@ -402,7 +435,43 @@ $('dessin').oninput=()=>{showDessin();later(build,0)};
 $('tool').oninput=touch;
 function sizeDoc(){const[a,b]=$('format').value.replace('r','').split('x').map(Number),k=1400/Math.max(a,b);W=Math.round(a*k);H=Math.round(b*k);N=W*H}
 let formatChoisi=false;
+function formatAuto(){ // le format suit la photo et le style tant qu'on n'en a pas choisi un
+  if(formatChoisi||!photo)return;const q=photo.width/photo.height;$('format').value=prolonge()||q<.89?'3000x4000':q>1.12?'4000x3000':'2362x2362'}
+const cadrer=()=>{const f=$('format').value;formatAuto();if(f!==$('format').value){sizeDoc();art=null}later(build,0)};
+$('prolonger').onclick=()=>{$('prolonger').setAttribute('aria-pressed',$('prolonger').getAttribute('aria-pressed')!=='true');cadrer()};
 $('format').oninput=()=>{formatChoisi=true;sizeDoc();art=null;compose();later(build,50)};
+
+/* ---------- styles en un clic ---------- */
+let graine=1,preset=null,cadre=false;
+for(const k in Ciel.CIELS)$('ciel').add(new Option(Ciel.CIELS[k].nom,k));
+const ENCRE={dessin:'encre',nsimp:5,ndet:18,ntrait:1,nfin:7,ink:'#474247',force:100,grain:10,frame:'0',bg:'photo',theme:'Affiche douce',police:'Fira Sans Condensed',corps:15,espace:3,encreTitre:'#fbeecb',haut:.17};
+const PRESETS={
+ 'Glaz':{...ENCRE,ciel:'glaz'},
+ 'Bleu ciel':{...ENCRE,ciel:'azur'},
+ 'Rose':{...ENCRE,ciel:'rose',theme:'Douce et rosée'},
+ 'Bleu du soir':{...ENCRE,ciel:'bleu',theme:'Douce et rosée'},
+ 'Sans trait':{...ENCRE,ciel:'pur',nsimp:7,ntrait:0,frame:'1',fw:5,police:'Saira Extra Condensed',corps:17,espace:28,encreTitre:'#ffffff',haut:.16},
+ 'Couleurs photo':{...ENCRE,ciel:'photo',nsimp:4,ndet:22,ntrait:4,ink:'#3a3234',grain:8,theme:'Affiche rétro'}
+};
+const setTheme=n=>{theme=n;for(const y of $('themes').children)y.setAttribute('aria-pressed',y.textContent===n)};
+function choisir(n){preset=PRESETS[n];const cle=()=>['dessin','nsimp','ndet','ntrait','nfin','format'].map(i=>$(i).value).join()+prolonge(),avant=cle();
+  for(const k in preset)if($(k)&&LOOK.includes(k))$(k).value=preset[k];setTheme(preset.theme);showDessin();
+  for(const y of $('presets').children)y.setAttribute('aria-pressed',y.textContent===n);
+  formatAuto();sizeDoc();cadre=prolonge();titrer();if(!art||avant!==cle()){art=null;later(build,0)}else later(recolor,0)}
+function titrer(){ // le titre suit le style et se met à la largeur de l'affiche
+  for(const[id,role,y,taille,police]of[['titre','titre',preset.haut,preset.corps,preset.police],['soustitre','soustitre',preset.haut+.075,3.6,'Montserrat']]){
+    const texte=$(id).value.trim();let it=items.find(i=>i.role===role);
+    if(!texte){items=items.filter(i=>i!==it);continue}
+    if(!it){it={type:'text',role,curve:0,rot:0,stroke:0,x:.5,y,edge:'#26333a'};items.push(it)}
+    Object.assign(it,{text:role==='titre'?texte.toUpperCase():texte,font:police,color:preset.encreTitre,space:role==='titre'?preset.espace:12,fx:role==='titre'&&preset.frame==='0'?'ombre':'aucun'});
+    const ajuster=()=>{vx.save();vx.font=`100px "${police}",sans-serif`;const n=[...it.text],l=vx.measureText(it.text).width+(n.length-1)*it.space/2;vx.restore();it.size=Math.min(taille,(W>H?46:62)/(l/100));touch();compose()};
+    ajuster();document.fonts.load(`40px "${police}"`,it.text).then(()=>items.includes(it)&&it.font===police&&ajuster(),()=>{})} // la mesure change quand la police arrive
+  touch();compose()}
+$('titre').oninput=$('soustitre').oninput=titrer;
+for(const n in PRESETS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>choisir(n);$('presets').append(b)}
+$('ciel').oninput=()=>{const p=cadre;cadre=prolonge();p!==cadre?cadrer():later(recolor,0)};$('nuages').oninput=()=>later(recolor,120);
+$('autreciel').onclick=()=>{graine++;later(recolor,0)};
+$('oiseaux').onclick=()=>{$('oiseaux').setAttribute('aria-pressed',$('oiseaux').getAttribute('aria-pressed')!=='true');later(recolor,0)};
 
 /* ---------- texte et éléments ---------- */
 const keys={t_text:'text',t_font:'font',t_size:'size',t_space:'space',t_curve:'curve',t_rot:'rot',t_color:'color',t_edge:'edge',t_stroke:'stroke',t_fx:'fx',s_size:'size',s_rot:'rot',s_color:'color'};
@@ -486,8 +555,8 @@ $('file').onchange=async e=>{
   const k=Math.min(1,1400/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k);
   maps={subject:null,fix:mk(w,h),mat:mk(w,h),paint:mk(w,h),erase:mk(w,h)};recolors=[];history=[];art=null;photo=img;
   $('zoom').value=100;$('panx').value=0;$('pany').value=0;
-  if(!formatChoisi){const q=img.width/img.height;$('format').value=q>1.12?'4000x3000':q<.89?'3000x4000':'2362x2362'} // le format suit la photo tant qu'on n'en a pas choisi un
-  sizeDoc();
+  {const w=640,h=Math.round(w*img.height/img.width),t=mk(w,h),x=cx2(t);x.drawImage(img,0,0,w,h);img.ciel=!!Ciel.reperer(x.getImageData(0,0,w,h).data,w,h).masque}
+  formatAuto();sizeDoc();cadre=prolonge();graine=1+f.size%997; // chaque photo a son propre ciel
   msg('Détection du sujet… (un peu long la première fois)');await new Promise(r=>setTimeout(r,60));
   let fail='';try{maps.subject=await detect(img)}catch(err){engine=null;fail=String(err&&err.message||err).slice(0,100)}
   focus=[.5,.5];if(maps.subject){const d=cx2(maps.subject).getImageData(0,0,320,320).data;let n=0,a=0,b=0;for(let p=0;p<102400;p++)if(d[p*4]>128){n++;a+=p%320;b+=p/320|0}if(n)focus=[a/n/320,b/n/320]}
@@ -495,7 +564,7 @@ $('file').onchange=async e=>{
 };
 
 /* ---------- mémoriser, enregistrer ---------- */
-const LOOK=['dessin','nsimp','ndet','ntrait','nfin','simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
+const LOOK=['ciel','nuages','dessin','nsimp','ndet','ntrait','nfin','simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
 $('store').onclick=()=>{try{localStorage.setItem('studio',JSON.stringify({theme,adj,v:Object.fromEntries(LOOK.map(i=>[i,$(i).value]))}));msg('Style mémorisé sur cet appareil.')}catch{msg('Mémorisation impossible ici.')}};
 $('recall').onclick=()=>{try{const d=JSON.parse(localStorage.getItem('studio'));if(!d){msg('Aucun style mémorisé.');return}for(const i in d.v)$(i).value=d.v[i];showDessin();Object.assign(adj,d.adj);theme=d.theme;for(const b of $('themes').children)b.setAttribute('aria-pressed',b.textContent===theme);showAdj();later(build,0)}catch{msg('Impossible de reprendre ce style.')}};
 async function send(c,name){const dl=await downloads,type=name.endsWith('png')?'image/png':'image/jpeg',blob=await new Promise(r=>c.toBlob(r,type,.94));
@@ -503,12 +572,20 @@ async function send(c,name){const dl=await downloads,type=name.endsWith('png')?'
   if(window.claude){msg('Enregistrement indisponible ici : appuyez longuement sur l\'image.');return} // page hébergée sans droit d'enregistrer
   const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);msg('Image enregistrée dans vos téléchargements.')}
 const full=()=>{const[a,b]=$('format').value.replace('r','').split('x').map(Number),c=mk(a,b);render(c.getContext('2d'),a,b,false);return c};
-$('save').onclick=()=>{if(!art){msg('Choisissez d\'abord une photo.');return}send(full(),$('format').value.endsWith('r')?'illustration.png':'illustration.jpg')};
+// pour l'impression, le dessin est recalculé deux fois plus fin que l'aperçu, puis l'aperçu est remis en place
+async function impression(){
+  const[a,b]=$('format').value.replace('r','').split('x').map(Number);if($('dessin').value!=='encre'||Math.max(a,b)<1800)return full();
+  msg('Dessin en haute définition… (jusqu\'à une minute)');await new Promise(r=>setTimeout(r,60));
+  const garde={W,H,art,c:artCanvas};
+  try{W*=2;H*=2;N=W*H;artCanvas=mk(W,H);build();return full()}
+  finally{({W,H,art}=garde);N=W*H;artCanvas=garde.c;compose()}}
+$('save').onclick=async()=>{if(!art){msg('Choisissez d\'abord une photo.');return}$('save').disabled=true;
+  try{await send(await impression(),$('format').value.endsWith('r')?'illustration.png':'illustration.jpg')}catch(e){msg('Enregistrement impossible : '+e.message)}finally{$('save').disabled=false}};
 $('sheet').onclick=()=>{if(!art){msg('Choisissez d\'abord une photo.');return}
   if(!$('format').value.startsWith('1181x1181')){msg('Choisissez d\'abord un format « Dessous de verre ».');return}
   const one=full(),p=mk(2480,3508),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2480,3508);
   for(let i=0;i<6;i++){const X=80+(i%2)*1160,Y=40+Math.floor(i/2)*1145;x.drawImage(one,X,Y,1122,1122)}send(p,'planche-dessous-de-verre.jpg')};
-sizeDoc();compose();
+sizeDoc();choisir('Glaz');
 </script>
 </body>
 </html>

@@ -113,6 +113,21 @@ function miettes(z,W,H,pal,aire){ // rattache chaque petite tache à la voisine 
     for(let j=0;j<n;j++)z[pile[j]]=b}
   return z}
 
+function fusionner(z,c,W,H,pal,force,ecart){ // réunit les aplats voisins presque pareils que ne sépare aucun vrai bord : deux ou trois tons par objet
+  const N=W*H,id=new Int32Array(N).fill(-1),pile=new Int32Array(N),reg=[];
+  for(let s=0;s<N;s++){if(id[s]>=0)continue;const k=reg.length,l=z[s];let n=1,i=0;pile[0]=s;id[s]=k;const m=[0,0,0];
+    while(i<n){const p=pile[i++],x=p%W;for(let q=0;q<3;q++)m[q]+=c[q][p];for(let j=0;j<4;j++){const q=j===0?(x?p-1:-1):j===1?(x<W-1?p+1:-1):j===2?p-W:p+W;if(q>=0&&q<N&&id[q]<0&&z[q]===l){id[q]=k;pile[n++]=q}}}
+    reg.push({n,m})}
+  const K=reg.length,bords=new Map();
+  for(let p=0;p<N-W;p++)for(const q of[p%W<W-1?p+1:p,p+W]){const a=id[p],b=id[q];if(a===b)continue;const k=Math.min(a,b)*K+Math.max(a,b);let e=bords.get(k);if(!e)bords.set(k,e=[0,0]);e[0]+=force[p];e[1]++}
+  const chef=Int32Array.from(reg,(_,i)=>i),tete=i=>{while(chef[i]!==i)i=chef[i]=chef[chef[i]];return i};
+  const ecartDe=(a,b)=>{const u=reg[a],v=reg[b];return Math.hypot(u.m[0]/u.n-v.m[0]/v.n,1.3*(u.m[1]/u.n-v.m[1]/v.n),1.3*(u.m[2]/u.n-v.m[2]/v.n))};
+  const liste=[...bords].map(([k,e])=>[Math.floor(k/K),k%K,e[0]/e[1]]).filter(e=>e[2]<2.6).map(e=>[...e,ecartDe(e[0],e[1])+e[2]*1.5]).sort((a,b)=>a[3]-b[3]);
+  for(const[a0,b0,f]of liste){let a=tete(a0),b=tete(b0);if(a===b||ecartDe(a,b)+f*1.5>ecart)continue;if(reg[a].n<reg[b].n)[a,b]=[b,a];chef[b]=a;reg[a].n+=reg[b].n;for(let q=0;q<3;q++)reg[a].m[q]+=reg[b].m[q]}
+  const teinte=new Int16Array(K).fill(-1);
+  for(let p=0;p<N;p++){const t=tete(id[p]);if(teinte[t]<0){const g=reg[t],l=g.m[0]/g.n,a=g.m[1]/g.n*PC,b=g.m[2]/g.n*PC;let bd=1e9;pal.forEach((q,i)=>{const d=(l-q[0])**2+(a-q[1])**2+(b-q[2])**2;if(d<bd){bd=d;teinte[t]=i}})}z[p]=teinte[t]}
+  return z}
+
 /* ---------- 5. encrer ---------- */
 function encrer(L,W,H,fl,ep,quantite){
   const N=W*H,{tx,ty}=fl,sc=ep,ss=ep*1.6,R=Math.ceil(ss*2.2),wc=[],ws=[];let nc=0,ns=0;
@@ -159,11 +174,12 @@ function dessiner(rgb,W,H,sub,o){
   lisse=lisser(lisse,W,H,courant(lisse,W,H,2*u),3+o.simple*.5*u,4+o.simple,1);
   const pal=palette(lisse,N,sub,o.teintes),k=pal.length;
   let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
-  const aire=(20+o.simple**2*7)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
+  const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
+  z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5);
   const line=new Uint8Array(N);
   if(o.trait){const ep=(.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
-    const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.5),t=new Float32Array(N);
+    const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.9),t=new Float32Array(N);
     for(let p=0;p<N;p++)t[p]=Math.max(bord[p],gros[p]*.95,fin?fin[p]*.75:0);
     sansBouts(t,W,H,mini);const net=flou(t,W,H,1);for(let p=0;p<N;p++)line[p]=255*borne((net[p]-.16)*1.75,0,1)}
   // zones calmes (ciel, mer) : l'aplat garde une part du dégradé réel, comme un lavis ;
@@ -173,5 +189,5 @@ function dessiner(rgb,W,H,sub,o){
     const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
   return{lab,pal:[...rvb,...rvb],nf:k,line,nuance}}
-return{dessiner,flou}
+return{dessiner,flou,versOk}
 })();
