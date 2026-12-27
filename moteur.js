@@ -146,6 +146,17 @@ function encrer(L,W,H,fl,ep,quantite){
     out[p]=borne((-s/n-seuil)/1.1+.5,0,1)}
   return out}
 
+// différence de deux flous en travers du trait, relue le long du courant sur M pixels
+function dog(L,W,H,fl,ep,M){
+  const N=W*H,{tx,ty}=fl,ss=ep*1.6,R=Math.ceil(ss*2.2),wc=[],ws=[];let nc=0,ns=0;for(let i=0;i<=R;i++){wc[i]=Math.exp(-i*i/(2*ep*ep));ws[i]=Math.exp(-i*i/(2*ss*ss));nc+=i?2*wc[i]:wc[i];ns+=i?2*ws[i]:ws[i]}
+  const w=wc.map((v,i)=>v/nc-ws[i]/ns),d=new Float32Array(N),o=new Float32Array(N);M=Math.round(M);
+  const lire=(X,Y)=>{X=borne(X,0,W-1.001);Y=borne(Y,0,H-1.001);const x=X|0,y=Y|0,u=X-x,v=Y-y,p=y*W+x;return(L[p]*(1-u)+L[p+1]*u)*(1-v)+(L[p+W]*(1-u)+L[p+W+1]*u)*v};
+  for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){if(fl.force[p]<.12)continue;const dx=-ty[p],dy=tx[p];let s=w[0]*L[p];for(let i=1;i<=R;i++)s+=w[i]*(lire(x+dx*i,y+dy*i)+lire(x-dx*i,y-dy*i));d[p]=s}
+  for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){if(fl.force[p]<.12)continue;let s=d[p],n=1;
+    for(let sens=-1;sens<2;sens+=2){let X=x,Y=y,vx=tx[p]*sens,vy=ty[p]*sens;for(let i=1;i<=M;i++){X+=vx;Y+=vy;const a=Math.round(X),b=Math.round(Y);if(a<0||b<0||a>=W||b>=H)break;const q=b*W+a,g=1-i/(M+1);s+=d[q]*g;n+=g;let ux=tx[q],uy=ty[q];if(ux*vx+uy*vy<0){ux=-ux;uy=-uy}vx=ux;vy=uy}}
+    o[p]=s/n}
+  return o}
+
 // contour des grandes formes : là où deux aplats se touchent sur un vrai bord, y compris entre deux couleurs de même clarté
 function contours([L,A,B],z,W,H,fl,ep,seuil,loin=0){
   const N=W*H,m=new Float32Array(N),e=Math.max(3,Math.round(ep*2),Math.round(loin));
@@ -220,11 +231,12 @@ function enMasses(c,W,H,t){ // de grandes formes n'ont pas besoin de la pleine t
   return g.map(v=>{const o=new Float32Array(W*H);for(let y=0;y<H;y++){const b=borne((y+.5)/k-.5,0,h-1),j=Math.min(h-2,b|0),e=b-j;for(let x=0;x<W;x++){const a=borne((x+.5)/k-.5,0,w-1),i=Math.min(w-2,a|0),d=a-i,p=j*w+i;
     o[y*W+x]=(v[p]*(1-d)+v[p+1]*d)*(1-e)+(v[p+w]*(1-d)+v[p+w+1]*d)*e}}return o})}
 
+const encreRiche=(t,d,N)=>{const o=new Uint8Array(N);for(let p=0;p<N;p++)o[p]=255*t[p]*borne(d[p]*1.6-.25,0,1);return o};
 // o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité), detail (null ou carte 0-1 : part du dessin fidèle en chaque point)
 function dessiner(rgb,W,H,sub,o){
   // à la plume, un fichier deux fois plus grand montre des détails plus fins au lieu des mêmes en plus gros
   const N=W*H,t0=Math.max(W,H)/1400,u=o.plume&&t0>1?Math.max(t0**.35,Math.min(t0,(o.loupe||1)*.8)):t0; // ... tant que la photo a vraiment ces détails
-  let brut=teintes(rgb,W,H,o.touches);
+  let brut=teintes(rgb,W,H,o.touches||o.riche);
   // photo trop petite, donc agrandie : ses bords étalés sont resserrés avant de dessiner
   o.petite=o.plume&&o.loupe/Math.max(1,t0)>1.6;
   if(o.petite){const k=Math.min(12,o.loupe);brut=trancher(brut,W,H,Math.max(1,k*.45),Math.round(k*1.6),new Float32Array(N))}
@@ -247,7 +259,8 @@ function dessiner(rgb,W,H,sub,o){
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
   if(garde)z=miettes(z,W,H,pal,aire*9,garde,o.tri);
   z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5,garde,o.tri);
-  const fidele=o.detail||o.plume&&o.precis?detailler(brut,W,H,o.plume?{...o,trait:0}:o,u):null,line=new Uint8Array(N);
+  const net2=o.plume&&o.riche?Gravure.dessiner(brut,W,H,t0,Math.max(u,t0**.7),o,{flou,courant,lisser,trancher,dog,versRgb:calme}):null;
+  const fidele=net2||(o.detail||o.plume&&o.precis)?net2||detailler(brut,W,H,o.plume?{...o,trait:0}:o,u):null,line=new Uint8Array(N);
   if(o.trait&&!o.plume){const ep=(o.trait<1?.36:.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
     const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.9),t=new Float32Array(N);
@@ -262,7 +275,15 @@ function dessiner(rgb,W,H,sub,o){
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
     const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  let traits=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut)}
-  return{traits,touches,nature:carte?carte.nature:0,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
+  let traits=null,contour=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut);
+    if(net2){const D=o.detail,foison=flou(D,W,H,12*t0);line.set(encreRiche(net2.trait,D,N));
+      // un trait court au milieu d'une pierre lisse n'est qu'une griffure ; dans le feuillage, l'encre riche suffit
+      const autour=q=>{let s=0;for(const[x,y]of q.p)s+=foison[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))];return s/q.p.length},long=q=>{let s=0;for(let i=1;i<q.p.length;i++)s+=Math.hypot(q.p[i][0]-q.p[i-1][0],q.p[i][1]-q.p[i-1][1]);return s};
+      if(traits)traits=traits.filter(q=>{const f=autour(q),l=long(q),a=q.p[0],b=q.p.at(-1),droit=Math.hypot(a[0]-b[0],a[1]-b[1])/(l||1);return l>(f<.3?58-24*q.f:60+60*f)*t0**.6*(droit<.55?1.9:1)});
+      if(o.objets){const c=Objets.contourner(brut,o.objets,W,H,t0,flou,foison);contour=Plume.tracer(c.trait,W,H,{poids:c.trait,u,mini:40*t0,ecart:9*t0,lisse:2.4*t0,bas:.12,haut:.35});
+        // le contour remplace les traits de plume qui le longent
+        const m=new Float32Array(N);for(const q of contour)for(const[x,y]of q.p)m[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))]=1;const pres=flou(m,W,H,3*t0);
+        if(traits)traits=traits.filter(q=>q.p.filter(([x,y])=>pres[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))]>.004).length<q.p.length*.5)}}}
+  return{traits,contour,touches,nature:carte?carte.nature:0,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
 return{dessiner,flou,versOk,calme}
 })();

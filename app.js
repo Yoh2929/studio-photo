@@ -7,20 +7,21 @@ const attendre=ms=>new Promise(r=>setTimeout(r,ms)),nouvelId=()=>Date.now().toSt
 
 /* ---------- état ---------- */
 const NIVEAUX={
- 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:true,foret:true},
- 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false,tri:0,touches:false,foret:false},
- 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false,tri:0,touches:false,foret:false},
- 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false,tri:0,touches:false,foret:false},
- 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false,tri:0,touches:false,foret:false},
- 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false,tri:0,touches:false,foret:false}
+ 'Grand détail':{detail:9,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:false,riche:true,objets:true},
+ 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:true,riche:false,objets:false},
+ 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false},
+ 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false},
+ 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false},
+ 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false,tri:0,touches:false,riche:false,objets:false},
+ 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false}
 };
-const DEFAUT={...NIVEAUX['Dessinateur'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,bois:null,
+const DEFAUT={...NIVEAUX['Grand détail'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,
   bg:'photo',bg1:'#8cc4cd',bg2:'#f2e9c3',format:'3000x4000',formatChoisi:false,zoom:100,panx:0,pany:0,prolonger:true,frame:'0',fw:4,fc:'#2f6f73',derriere:false,items:[],recolors:[]};
 // ce qu'une nouvelle photo reprend de la précédente
-const HABITUDES=['plume','tri','touches','foret','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','bois','prolonger','frame','fw','fc','derriere'];
+const HABITUDES=['plume','tri','touches','riche','objets','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','prolonger','frame','fw','fc','derriere'];
 const garderCles=(o,cles)=>structuredClone(Object.fromEntries(cles.filter(k=>k in o).map(k=>[k,o[k]])));
-const habitudes=()=>{try{return JSON.parse(localStorage.getItem('studio-habitudes'))||{}}catch{return{}}};
-const ancien=x=>({plume:false,tri:0,touches:false,foret:false,...x}); // un travail d'avant le trait de plume garde son aspect
+const habitudes=()=>{try{const h=JSON.parse(localStorage.getItem('studio-habitudes'))||{};return'riche'in h?h:{...h,...NIVEAUX['Grand détail']}}catch{return{}}};
+const ancien=x=>({plume:false,tri:0,touches:false,riche:false,objets:false,...x}); // un travail d'avant le trait de plume garde son aspect
 const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.ambiance])o.ambiance='Glaz';return o};
 
 let e=completer(habitudes()),fiche=null,photo=null,centre=[.5,.5],W=1050,H=1400;
@@ -36,7 +37,7 @@ const occupe=t=>{$('etat').hidden=!t;if(t)$('etat').lastElementChild.textContent
 /* ---------- cadrage ---------- */
 function mesurer(format=e.format){const[a,b]=format.replace('r','').split('x').map(Number),k=1400/Math.max(a,b);W=Math.round(a*k);H=Math.round(b*k)}
 function cadreHaut(){ // affiche verticale : cherche une fenêtre dont le haut est entièrement du ciel, à prolonger ; sinon rien
-  if(!e.prolonger||!photo.ciel||photo.sousBois&&!(e.foret&&e.plume)||photo.width/photo.height<=W/H)return null;
+  if(!e.prolonger||!photo.ciel||photo.width/photo.height<=W/H)return null;
   const k=Math.max(W/photo.width,.66*H/photo.height)*e.zoom/100,w=photo.width*k,h=photo.height*k;if(h>=H||w<W-1)return null;
   const c=photo.ciel,n=c.length,l=Math.max(1,Math.min(n,Math.ceil(W/w*n)+1)),veut=Math.max(0,Math.min(1,(centre[0]*w-W/2)/(w-W||1)-e.panx/100))*(n-l);let mieux=null,bd=1e9;
   for(let i=0;i<=n-l;i++){let s=0;for(let j=0;j<l;j++)s+=c[i+j];if(s<l)continue;const d=Math.abs(i-veut);if(d<bd){bd=d;mieux=i}}
@@ -69,17 +70,18 @@ function poste(recevoir){ // un Web Worker, ou la page elle-même si le navigate
       setTimeout(()=>{if(!pret&&!mort){file=file.map(f=>f[0]||f);basculer()}},8000)}catch{basculer()}
   return{envoyer(m,t){if(pret)w.postMessage(m,t);else file.push(sansWorker?m:[m,t])},tuer(){mort=true;w?.terminate()}}}
 
-const DESSIN=['plume','tri','touches','foret','detail','simple','teintes','trait','finesse'];
-function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,mer:e.mer,bois:e.bois,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
+const DESSIN=['plume','tri','touches','riche','objets','detail','simple','teintes','trait','finesse'];
+function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,mer:e.mer,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
   recolors:e.recolors.map(r=>({x:(P.x+r.u*P.w)/W,y:(P.y+r.v*P.h)/H,color:r.color,all:r.all}))}}
 const cadrageCle=P=>[fiche.id,W,H,P.x,P.y,P.w,P.haut].join();
-const cleDessin=(P=place())=>[cadrageCle(P),...DESSIN.map(k=>e[k]),...['rempli','texte','fix','detail','paint'].map(k=>masques[k]?.v||0)].join();
+const cleDessin=(P=place())=>[cadrageCle(P),...DESSIN.map(k=>e[k]),e.riche&&e.objets&&!!photo.objets,...['rempli','texte','fix','detail','paint'].map(k=>masques[k]?.v||0)].join();
 function lire(c,P,s){const t=mk(W*s,H*s),x=cx2(t);x.imageSmoothingEnabled=false;x.drawImage(c,P.x*s,P.y*s,P.w*s,P.h*s);return x.getImageData(0,0,W*s,H*s).data}
 function commande(s,dejaLa,brouillon){ // tout ce qu'il faut à l'atelier ; n'envoie que les couches qui ont changé
   const P=place(),k=[cadrageCle(P),s,masques.rempli?.v].join(),couches={},t=[];
   const mettre=(nom,version,faire)=>{if(dejaLa[nom]===version)return;dejaLa[nom]=version;couches[nom]=faire();if(couches[nom])t.push(couches[nom].buffer)};
   mettre('rgb',k,()=>{const c=mk(W*s,H*s),x=cx2(c);dessinerPhoto(x,s);return x.getImageData(0,0,W*s,H*s).data});
   mettre('sujet',k,()=>{if(!photo.sujet)return null;const a=lire(photo.sujet,P,s);if(masques.rempli){const b=lire(masques.rempli,P,s);for(let i=0;i<a.length;i+=4)if(b[i+3]>128)a[i]=0}return a});
+  mettre('objets',e.riche&&e.objets&&photo.objets?k+'o':'',()=>e.riche&&e.objets&&photo.objets?lire(photo.objets,P,s):null);
   for(const n of MASQUES)if(n!=='rempli')mettre(n,masques[n]?k+masques[n].v:'',()=>masques[n]?lire(masques[n],P,s):null);
   return[{type:'dessin',W:W*s,H:H*s,couches,haut:P.haut*s,ciel:true,dessin:{...garderCles(e,DESSIN),loupe:P.w*s/photo.width},brouillon,couleur:couleurs(e.ambiance,P),cle:cleDessin(P)+'x'+s},t]}
 
@@ -97,7 +99,7 @@ function recevoir(r){
   if(r.erreur){occupe('');vol=null;atelier?.tuer();atelier=null;avis('Le dessin a échoué : '+r.erreur);return}
   if(!vol||r.id!==vol.id)return;
   if(vol.type==='dessin'){vue={image:r.image,sol:r.sol,ambiance:vol.ambiance};peindre();
-    if(r.etape==='final'){fait=vol.cle;vol=null;occupe('');if(!aFaire){vignettes();enregistrer()}avancer()}
+    if(r.etape==='final'){fait=vol.cle;vol=null;occupe('');if(!aFaire){vignettes();enregistrer();chercherObjets()}avancer()}
     else occupe('Finitions…');return}
   const v=vol;vol=null;v.fait(r);avancer()}
 
@@ -106,7 +108,7 @@ const vues={},cartes={}; // image réduite de chaque ambiance, avec les réglage
 let clePetites='';
 for(const n in AMBIANCES){const b=document.createElement('button'),c=mk(60,80);b.append(c,n);b.dataset.a=n;b.onclick=()=>choisirAmbiance(n);$('ambiances').append(b)}
 function choisirAmbiance(n){if(n===e.ambiance)return;noter('ambiance');e.ambiance=n;montrer();demander()}
-const cleCouleur=()=>fait+JSON.stringify([e.force,e.adj,e.ciel,e.nuages,e.oiseaux,e.graine,e.mer,e.bois,e.encre,e.bg!=='photo',e.recolors,masques.mat?.v]);
+const cleCouleur=()=>fait+JSON.stringify([e.force,e.adj,e.ciel,e.nuages,e.oiseaux,e.graine,e.mer,e.encre,e.bg!=='photo',e.recolors,masques.mat?.v]);
 function petite(c,v,l){const h=Math.round(l*H/W);if(c.width!==l||c.height!==h){c.width=l;c.height=h}composer(c.getContext('2d'),l,h,v,e,fichiers)}
 function poserPetites(){for(const b of $('ambiances').children)if(vues[b.dataset.a])petite(b.firstChild,vues[b.dataset.a],W>H?160:126)}
 function vignettes(){
@@ -158,7 +160,7 @@ for(const n in Ciel.CIELS)$('ciel').add(new Option(Ciel.CIELS[n].nom,n));
 for(const n in NIVEAUX){const b=document.createElement('button');b.textContent=n;b.onclick=()=>{noter('niveau');Object.assign(e,NIVEAUX[n]);montrer();demander()};$('niveaux').append(b)}
 const element=()=>e.items.find(i=>i.id===sel);
 function montrer(){ // l'interface reflète toujours l'état, jamais l'inverse
-  for(const c of tous('[data-c]')){const k=c.dataset.c,v=e[k];if(c.tagName==='BUTTON')c.setAttribute('aria-pressed',!!v);else{c.value=k==='encre'?v||AMBIANCES[e.ambiance].encre||ENCRE:k==='bois'?v||'#6d8f52':v;chiffre(c)}}
+  for(const c of tous('[data-c]')){const k=c.dataset.c,v=e[k];if(c.tagName==='BUTTON'){c.setAttribute('aria-pressed',!!v);if(k==='objets')c.disabled=!e.riche}else{c.value=k==='encre'?v||AMBIANCES[e.ambiance].encre||ENCRE:v;chiffre(c)}}
   for(const c of tous('[data-adj]')){c.value=e.adj[cible][c.dataset.adj]||0;chiffre(c)}
   for(const b of $('cible').children)b.setAttribute('aria-pressed',b.dataset.v===cible);
   for(const b of $('niveaux').children)b.setAttribute('aria-pressed',DESSIN.every(k=>NIVEAUX[b.textContent][k]===e[k]));
@@ -192,7 +194,7 @@ const texteChange=()=>{peindre();poserPetites();enregistrer()};
 async function titrer(role,texte){
   noter(role);let it=e.items.find(i=>i.role===role);
   if(!texte.trim())e.items=e.items.filter(i=>i!==it);
-  else{if(!it){it={id:nouvelId(),type:'text',role,curve:0,rot:0,stroke:0,x:.5,edge:'#26333a',color:null,...role==='titre'?{y:photo?.sousBois&&e.foret?.115:.17,font:'Fira Sans Condensed',space:3,fx:'ombre',corps:15}:{y:photo?.sousBois&&e.foret?.178:.245,font:'Montserrat',space:12,fx:'aucun',corps:3.6}};it.size=it.auto=0;e.items.push(it)}
+  else{if(!it){it={id:nouvelId(),type:'text',role,curve:0,rot:0,stroke:0,x:.5,edge:'#26333a',color:null,...role==='titre'?{y:.17,font:'Fira Sans Condensed',space:3,fx:'ombre',corps:15}:photo?.ciel?{y:.245,font:'Montserrat',space:12,fx:'aucun',corps:3.6}:{y:W>H?.28:.245,font:'Fira Sans Condensed',space:10,fx:'ombre',corps:4.4}};it.size=it.auto=0;e.items.push(it)}
     it.text=role==='titre'?texte.toUpperCase():texte;const auto=it.size===it.auto;if(auto)ajuster(it);sel=it.id;texteChange();await police(it);if(auto&&it.size===it.auto)ajuster(it)}
   montrer();texteChange()}
 $('titre').oninput=()=>titrer('titre',$('titre').value);$('soustitre').oninput=()=>titrer('soustitre',$('soustitre').value);
@@ -292,6 +294,20 @@ $('effacer').onclick=()=>{if(choix)effacerChoix();else if(propos){propos.i=(prop
 $('sansretouche').onclick=()=>{noter('retouches');masques={};e.recolors=[];MASQUES.forEach(n=>sales.add(n));demander()};
 $('mer').onclick=()=>{if(!vue)return;suite.unshift({type:'mer',fait:r=>{noter('mer');const t=mk(r.W,r.H);t.getContext('2d').putImageData(new ImageData(r.mat,r.W,r.H),0,0);const c=copie('mat'),x=cx2(c),P=place(),k=c.width/P.w;x.imageSmoothingEnabled=false;x.drawImage(t,-P.x*k,-P.y*k,W*k,H*k);demander()}});avancer()};
 
+/* ---------- repérage des objets ---------- */
+let chercheur=null,recherche=null; // une seule recherche par photo : son résultat est gardé avec elle
+function chercherObjets(){
+  if(!photo||!fiche||!pretADessiner||!e.riche||!e.objets||photo.objets||photo.sansObjets||recherche?.photo===photo)return;
+  const p=photo,f=fiche,k=1024/Math.max(p.width,p.height),w=Math.round(p.width*k/4)*4,h=Math.round(p.height*k/4)*4,c=mk(w,h),x=cx2(c);x.imageSmoothingQuality='high';x.drawImage(p,0,0,w,h);
+  const m={rgba:x.getImageData(0,0,w,h).data,W:w,H:h},avance=a=>{if(photo===p&&!vol&&e.riche&&e.objets)occupe(`Contours des objets… ${Math.round(a*100)} %`)};
+  chercheur?.terminate();chercheur=null;const moi={photo:p};recherche=moi;
+  const ici=async()=>{if(typeof Reperage==='undefined')await chargerScript('reperage.js');return Reperage.reperer(m,chargerScript,avance)};
+  moi.fini=(sansWorker?ici():new Promise((ok,ko)=>{const secourir=()=>{chercheur?.terminate();chercheur=null;if(recherche===moi)ici().then(ok,ko)};
+    try{const w=chercheur=new Worker('reperage.js');w.onmessage=r=>{const d=r.data;if(d.avance!==undefined)avance(d.avance);else if(d.erreur){console.warn(d.erreur);secourir()}else if(d.carte)ok(d)};w.onerror=secourir;w.postMessage(m)}catch{secourir()}}))
+  .then(async r=>{const o=mk(r.W,r.H),y=cx2(o),d=y.createImageData(r.W,r.H);for(let i=0;i<r.carte.length;i++){d.data[i*4]=d.data[i*4+1]=d.data[i*4+2]=r.carte[i];d.data[i*4+3]=255}y.putImageData(d,0,0);
+    p.objets=o;f.objets=await enBlob(o,'image/png');if(photo===p){enregistrer();demander()}},q=>{p.sansObjets=true;console.warn(q);if(photo===p)avis('Les contours des objets n\'ont pas pu être tracés. Le reste du dessin est complet.')})
+  .finally(()=>{if(recherche===moi){recherche=null;chercheur?.terminate();chercheur=null;if(!vol)occupe('')}})}
+
 /* ---------- bibliothèque ---------- */
 const enBlob=(c,type,q)=>new Promise(r=>c.toBlob(r,type,q));
 let minuteEcrire=0;
@@ -319,7 +335,7 @@ async function ouvrir(id){
   const f=Biblio.lire(id);if(!f||f===fiche)return;const jeton=++ouverture;if(fiche)await ecrire();if(jeton!==ouverture)return;
   pretADessiner=false;clearTimeout(minute);if(vol){atelier.tuer();atelier=vol=null}aFaire=false;suite=[];
   let p;try{p=await deFichier(f.photo)}catch{avis('Cette photo ne s\'ouvre plus.');return}if(jeton!==ouverture)return;
-  const l=640,h=Math.round(l*p.height/p.width),t=mk(l,h),x=cx2(t);x.drawImage(p,0,0,l,h);const d=x.getImageData(0,0,l,h).data;let c=Ciel.reperer(d,l,h).masque;p.sousBois=!c;c=c||Foret.reperer(d,l,h).masque;p.sousBois=p.sousBois&&!!c; // une forêt dessinée se prolonge comme un ciel
+  const l=640,h=Math.round(l*p.height/p.width),t=mk(l,h),x=cx2(t);x.drawImage(p,0,0,l,h);const d=x.getImageData(0,0,l,h).data;let c=Ciel.reperer(d,l,h).masque;
   p.ciel=c&&Array.from({length:l},(_,i)=>c[Math.min(h-1,4)*l+i]);
   p.fondCiel=c&&Array.from({length:l},(_,i)=>{let y=4;while(y<h&&c[y*l+i])y++;return y/h}); // hauteur de ciel libre, colonne par colonne
   const m={},fi={};for(const n in f.masques){const i=await deFichier(f.masques[n]),k=mk(i.width,i.height);cx2(k).drawImage(i,0,0);k.v=++compteur+Date.now()*1000;m[n]=k}
@@ -330,6 +346,7 @@ async function ouvrir(id){
   montrer();montrerVersions();peindre();{const b=$('ambiances').querySelector('[aria-pressed=true]');$('ambiances').scrollLeft=b.offsetLeft-$('ambiances').offsetLeft-100}
   if(f.sujet){const i=await deFichier(f.sujet);p.sujet=mk(320,320);cx2(p.sujet).drawImage(i,0,0)}
   else{occupe('Lecture de la photo…');await attendre(60);try{p.sujet=await Sujet.detecter(p);f.sujet=await enBlob(p.sujet,'image/png')}catch{if(jeton===ouverture)avis('Le sujet n\'a pas été repéré. Vous pouvez le peindre dans Retouche.')}}
+  if(f.objets){const i=await deFichier(f.objets).catch(()=>null);if(i){p.objets=mk(i.width,i.height);cx2(p.objets).drawImage(i,0,0)}}
   if(jeton!==ouverture)return;if(p.sujet)centre=Sujet.centre(p.sujet);
   if(neuve&&Math.max(p.width,p.height)<700)avis(`Photo toute petite (${p.width} × ${p.height}) : le dessin sera simplifié. Une version plus grande donnera bien plus de détails.`);
  for(const it of e.items)if(it.type==='text')police(it).then(peindre);
@@ -357,13 +374,14 @@ async function envoyer(c,nom){const dl=await downloads,blob=await enBlob(c,nom.e
   if(window.claude){avis('Le téléchargement n\'est pas disponible ici.');return}
   const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=nom;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);avis('Image enregistrée dans vos téléchargements.')}
 async function finale(){ // pour l'impression, le dessin est refait deux fois plus fin, à part : on peut continuer à travailler
+  if(recherche?.photo===photo){avis('Je finis les contours des objets, puis je prépare le fichier.');await recherche.fini;while(vol||aFaire||fait!==cleDessin())await attendre(200)}
   const f=e.format.replace('r','').split('x').map(Number),etat=structuredClone(e),fi=fichiers,c=mk(...f);let v=vue;
   if(Math.max(...f)>=1800){const[m,t]=commande(2,{},false);m.id=1;let p;v=await new Promise((ok,ko)=>{p=poste(r=>r.erreur?ko(new Error(r.erreur)):ok({image:r.image,sol:r.sol,ambiance:etat.ambiance}));p.envoyer(m,t)}).finally(()=>p.tuer());if(sansWorker){envoyees={};fait='';demander()}}
   composer(c.getContext('2d'),...f,v,etat,fi);return c}
-async function produire(b,nom,faire){if(!vue){avis('Ajoutez d\'abord une photo.');return}const t=b.textContent;b.disabled=true;b.textContent='Préparation…';try{await envoyer(await faire(),nom)}catch(x){avis('Téléchargement impossible : '+x.message)}finally{b.disabled=false;b.textContent=t}}
+async function produire(b,nom,faire){if(!vue){avis('Ajoutez d\'abord une photo.');return}const t=b.textContent;b.disabled=true;b.textContent='Préparation…';try{const c=await faire();await envoyer(c,nom())}catch(x){avis('Téléchargement impossible : '+x.message)}finally{b.disabled=false;b.textContent=t}}
 const nomFichier=()=>{const t=e.items.find(i=>i.role==='titre')?.text||fiche.nom.replace(/\.\w+$/,'');return(t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'affiche')+'-'+e.ambiance.toLowerCase().normalize('NFD').replace(/[^a-z]+/g,'-')};
-$('telecharger').onclick=()=>produire($('telecharger'),fiche?nomFichier()+(e.format.endsWith('r')?'.png':'.jpg'):'',finale);
-$('planche').onclick=()=>produire($('planche'),nomFichier()+'-planche.jpg',async()=>{const un=await finale(),p=mk(2480,3508),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2480,3508);for(let i=0;i<6;i++)x.drawImage(un,80+(i%2)*1160,40+(i>>1)*1145,1122,1122);return p});
+$('telecharger').onclick=()=>produire($('telecharger'),()=>nomFichier()+(e.format.endsWith('r')?'.png':'.jpg'),finale);
+$('planche').onclick=()=>produire($('planche'),()=>nomFichier()+'-planche.jpg',async()=>{const un=await finale(),p=mk(2480,3508),x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2480,3508);for(let i=0;i<6;i++)x.drawImage(un,80+(i%2)*1160,40+(i>>1)*1145,1122,1122);return p});
 
 /* ---------- clavier et démarrage ---------- */
 addEventListener('keydown',x=>{if(x.key==='Escape'){if(tous('.plein').some(p=>!p.hidden))fermer();else if(outil)prendre('');return}

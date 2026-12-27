@@ -18,6 +18,8 @@ ciel.js : reperage du ciel et ciel d'affiche (degrade, nuages, oiseaux).
 mer.js : reperage de l'eau et mer d'affiche (aplats, vagues, ecume).
 plume.js : trait de plume (axe des traits, courbes lissees, epaisseur constante) ; niveau Dessinateur.
 touche.js : feuillages decoupes en quatre tons, mousses et lichens reduits a de grandes masses ; niveau Dessinateur.
-foret.js : reperage du sous-bois et foret d'affiche (plans de brume, troncs, canopee).
+gravure.js : encre riche, tout le detail de la photo en petites formes nettes ; niveau Grand detail.
+objets.js : trait franc autour de chaque objet repere.
+reperage.js, objets-regard.js et objets-contour.js : reperage des objets. Reseau MobileSAM (licence Apache 2.0), poids recuperes dans le paquet npm liyu_sam 1.0.0 (licence MIT) puis mis en demi-precision ; charges seulement au premier besoin.
 ort.js, wasm.js et model.js : moteur et modele de detection du sujet (u2netp, onnxruntime-web).
 dessin-rue/ : scripts du dessin de la rue de Plouescat (chemins locaux a adapter).

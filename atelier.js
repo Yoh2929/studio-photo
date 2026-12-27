@@ -5,7 +5,7 @@
      {type:'couleur', couleur, reduire}   même dessin, autres couleurs (vignettes et comparaison)
      {type:'mer'}                         propose ciel, mer, sable et rochers
    Le dessin (formes, traits) ne dépend jamais de l'ambiance : en changer ne touche que les couleurs. */
-if(typeof document==='undefined')importScripts('moteur.js','ciel.js','mer.js','plume.js','touche.js','foret.js');
+if(typeof document==='undefined')importScripts('moteur.js','ciel.js','mer.js','plume.js','touche.js','gravure.js','objets.js');
 const Atelier=(()=>{
 const toile=(w,h)=>{if(typeof OffscreenCanvas!=='undefined')return new OffscreenCanvas(w,h);const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const cx2=c=>c.getContext('2d',{willReadFrequently:true}),livrer=c=>c.transferToImageBitmap?c.transferToImageBitmap():c;
@@ -65,9 +65,10 @@ function dessiner(o,haut,ciel){
   const brut=new Uint8Array(N),fix=L.fix,suj=L.sujet;
   for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):suj&&suj[p*4]>110?1:0;
   const sub=etiqueter(brut,3);
-  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,plume:o.plume,tri:o.tri||0,touches:!!o.touches,ajout:Math.floor(haut),loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
-  art.net=o.plume;
-  if(art.traits){const g=Math.max(W,H)/1400,x=cx2(toile(W,H));x.strokeStyle='#000';Plume.dessiner(x,art.traits,1,(.75+o.trait*.65)*g);const a=x.getImageData(0,0,W,H).data,d=art.detail;for(let p=0;p<N;p++)art.line[p]=a[p*4+3]*(d?1-d[p]*.92:1);art.traits=null}
+  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,riche:!!o.riche,objets:L.objets?Uint8Array.from({length:N},(_,p)=>L.objets[p*4]):null,plume:o.plume,tri:o.tri||0,touches:!!o.touches,ajout:Math.floor(haut),loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
+  art.net=o.plume;art.riche=!!o.riche;
+  if(art.traits){const g=Math.max(W,H)/1400,x=cx2(toile(W,H));x.strokeStyle='#000';Plume.dessiner(x,art.traits,1,(.75+o.trait*.65)*g);const a=x.getImageData(0,0,W,H).data,d=art.detail;for(let p=0;p<N;p++)art.line[p]=Math.max(art.line[p],a[p*4+3]*(d?1-d[p]*.92:1));art.traits=null;
+    if(art.contour){x.clearRect(0,0,W,H);Plume.dessiner(x,art.contour,1,(1.5+o.trait*.95)*g);const b=x.getImageData(0,0,W,H).data;for(let p=0;p<N;p++)if(b[p*4+3]>art.line[p])art.line[p]=b[p*4+3];art.contour=null}}
   if(art.touches&&art.touches.length&&art.fin){const x=cx2(toile(W,H));Touche.peindre(x,art.touches,Moteur.calme);const a=x.getImageData(0,0,W,H).data,f=art.fin,D=art.detail; // les touches se posent par-dessus le dessin, sous le trait
     for(let p=0;p<N;p++){const k=a[p*4+3]/255;if(!k)continue;const d=D[p]*(1-k),t=k+d;for(let i=0;i<3;i++)f[p*3+i]=(a[p*4+i]*k+f[p*3+i]*d)/t;D[p]=t}}
   art.touches=null;
@@ -76,14 +77,6 @@ function dessiner(o,haut,ciel){
   // ciel et mer sont repérés à la taille de l'aperçu : le fichier téléchargé montre exactement ce qu'on a vu
   const r=ramener(rgb,1400),c=ciel?Ciel.reperer(r.rgb,r.w,r.h):null,eau=Mer.reperer(r.rgb,r.w,r.h,c&&c.masque);
   art.ciel=c&&c.masque&&agrandir(c.masque,r);
-  const f=!art.ciel&&o.foret&&o.plume?Foret.reperer(r.rgb,r.w,r.h,haut*r.h/H):null;art.foret=null;
-  if(f&&f.masque){art.ciel=agrandir(f.masque,r);
-    if(f.info.franc<.5){ // lisière floue : au lieu d'une coupure, une rangée de buissons passe devant
-      const x=cx2(toile(W,H)),al=rng(77),u=Math.min(W,H*.9);for(let i=0;i<=12;i++){const X=W*(i+(al()-.5)*.5)/12;let y=H-1;while(y>0&&!art.ciel[y*W+Math.max(0,Math.min(W-1,X|0))])y--;const R=u*(.045+.03*al());Foret.touffe(x,X,y-R*.25,R*1.35,R*.8,al)}
-      const a=x.getImageData(0,0,W,H).data;for(let p=0;p<N;p++)if(a[p*4+3]>127)art.ciel[p]=1}
-const v=[];for(let p=0;p<N;p+=37)if(art.ciel[p]&&p>=haut*W)v.push([lum[p],p*4]);v.sort((a,b)=>a[0]-b[0]); // couleurs du sous-bois : son feuillage moyen et ses ombres
-    const m=(a,b)=>{let w=0;const s=[0,0,0],i=v.length*a|0,j=Math.max(i+1,v.length*b|0);for(let q=i;q<j;q++){const o=v[q][1],z=1+(Math.max(rgb[o],rgb[o+1],rgb[o+2])-Math.min(rgb[o],rgb[o+1],rgb[o+2]))**2/400;w+=z;for(let k=0;k<3;k++)s[k]+=rgb[o+k]*z}return s.map(q=>q/w)};
-    art.foret={feuille:m(.45,.8),tronc:m(.05,.3)}}
   if(c&&c.objet){const fils=agrandir(c.objet.map(v=>v===2?1:0),r);for(let p=0;p<N;p++)if(fils[p]&&art.line[p]<215)art.line[p]=215} // mâts et fils : un trait d'encre
   art.eau=eau&&agrandir(eau,r);if(art.eau&&art.ciel)for(let p=0;p<N;p++)if(art.ciel[p])art.eau[p]=0;art.bleuEau=null;
   if(art.eau){const s=[0,0,0];let n=0;for(let p=0;p<N;p+=7)if(art.eau[p]){n++;for(let k=0;k<3;k++)s[k]+=rgb[p*4+k]}art.bleuEau=s.map(v=>v/n)}
@@ -125,7 +118,7 @@ function colorer(){
   const{sub,lab,pal,nf,line,tone,range,nuance:nu}=art,th=C.theme,cols=pal.map((c,i)=>teinter(c,i<nf?'sub':'back',range)),g0=Math.max(W,H)/1400;
   const img=new ImageData(W,H),d=img.data,mat=new Uint8Array(N);
   if(L.mat)for(let p=0;p<N;p++)if(L.mat[p*4+3]>128)mat[p]=Math.round(L.mat[p*4]/40);
-  const repeint=C.ciel!=='photo'||!!art.foret;let bord=null,peint=null;
+  const repeint=C.ciel!=='photo';let bord=null,peint=null;
   if(repeint&&art.ciel)for(let p=0;p<N;p++)if(!mat[p]&&art.ciel[p])mat[p]=1;
   if(C.mer&&art.eau)for(let p=0;p<N;p++)if(!mat[p]&&art.eau[p])mat[p]=2;
   for(let p=0;p<N;p++)if(mat[p]===6)mat[p]=0;
@@ -135,7 +128,7 @@ function colorer(){
   let bas=1;for(let p=0;p<N;p++)if(mat[p]===1)bas=p/W|0;
   const det=art.fin&&art.detail,tS=det&&table('sub',range),tF=det&&table('back',range),pt=[0,0,0];
   if(repeint&&bas>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(bas=0;bas<H-1&&a<n*.995;bas++)a+=v[bas];
-    const x=cx2(toile(W,H));if(art.foret)peindreForet(x,mat,g0);else Ciel.peindre(x,W,H,bas,{teinte:C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine});peint=x.getImageData(0,0,W,H).data;
+    const x=cx2(toile(W,H));Ciel.peindre(x,W,H,bas,{teinte:C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine});peint=x.getImageData(0,0,W,H).data;
     const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bord=flou(f,4*g0,2)}
   for(let p=0;p<N;p++){const o=p*4,m=mat[p];let r,v,b;
     if(m===2&&eau){r=eau.d[o];v=eau.d[o+1];b=eau.d[o+2]}
@@ -151,19 +144,16 @@ function colorer(){
     const s=Y*W+X,c=hex(rc.color),m=rc.all?null:forme(s,lab),l=lab[s];
     for(let p=0;p<N;p++)if(m?m[p]:lab[p]===l){d[p*4]=c[0];d[p*4+1]=c[1];d[p*4+2]=c[2];d[p*4+3]=255}}
   if(L.paint)for(let p=0;p<N;p++)if(L.paint[p*4+3]>128){for(let k=0;k<3;k++)d[p*4+k]=L.paint[p*4+k];d[p*4+3]=255}
-  const encre=hex(C.encre);
+  if(art.riche)adoucirBords(d);
+  const encre=hex(C.encre).map(v=>art.riche?v*.55:v); // encre riche : presque noire, à peine teintée
   for(let p=0;p<N;p++){const a=line[p]/255;if(!a||mat[p]===1&&!(bord&&bord[p]<.98)||mat[p]===2&&eau&&eau.dedans[p]>.9)continue;const o=p*4;if(!d[o+3]){if(!sub[p])continue;d[o+3]=255}
     for(let k=0;k<3;k++)d[o+k]+=(encre[k]-d[o+k])*a}
   const image=toile(W,H),x=cx2(image);x.putImageData(img,0,0);
   let sol=null;if(bord){const c=new ImageData(new Uint8ClampedArray(d),W,H);for(let p=0;p<N;p++)c.data[p*4+3]=mat[p]===1?line[p]:255;sol=toile(W,H);cx2(sol).putImageData(c,0,0)} // décor sans ciel, pour glisser le titre derrière
   matieres(x,mat,g0);
   return{image:livrer(image),sol:sol&&livrer(sol)}}
-function peindreForet(x,mat,g){ // lisière lue dans le masque, colonne par colonne
-  const n=64,l=[];for(let i=0;i<n;i++){const X=Math.min(W-1,(i+.5)/n*W|0);let y=H-1;while(y>0&&mat[y*W+X]!==1)y--;l.push(y)}
-  const lis=l.map((_,i)=>{let s=0,c=0;for(let j=-2;j<=2;j++)if(l[i+j]!==undefined){s+=l[i+j];c++}return s/c});
-  const f=C.bois?hex(C.bois):teinter(art.foret.feuille,'back',art.range),t=C.bois?f.map((v,k)=>v*.42+[14,8,10][k]):teinter(art.foret.tronc,'back',art.range),c=Ciel.CIELS[C.ciel];
-  const h=v=>'#'+v.map(q=>Math.round(Math.max(0,Math.min(255,q))).toString(16).padStart(2,'0')).join(''),creme=C.theme.ramp?hex(C.theme.ramp.at(-1)):[250,240,208],fondu=k=>h(f.map((q,i)=>q+(creme[i]-q)*k));
-  Foret.peindre(x,W,H,X=>lis[Math.max(0,Math.min(n-1,X/W*n|0))],{degrade:c?c.degrade:[fondu(.5),fondu(.62),fondu(.76),fondu(.9)],feuille:f,tronc:t,graine:C.graine,oiseaux:C.oiseaux})}
+function adoucirBords(d){ // sans marches d'escalier : chaque point prend un peu de ses voisins, le trait vient après et reste net
+  const s=new Uint8ClampedArray(d),l=W*4;for(let y=1;y<H-1;y++)for(let o=(y*W+1)*4,z=(y*W+W-1)*4;o<z;o++)d[o]=(4*s[o]+2*(s[o-4]+s[o+4]+s[o-l]+s[o+l])+s[o-l-4]+s[o-l+4]+s[o+l-4]+s[o+l+4])/16}
 function dessinerMer(mat,g){ // l'eau redessinée, avec un liseré d'écume autour de ce qui y trempe
   let haut=H,n=0;const f=new Float32Array(N);for(let p=0;p<N;p++)if(mat[p]===2){n++;f[p]=1;if(p/W<haut)haut=p/W|0}
   if(n<N*.003)return null;
@@ -190,7 +180,7 @@ function reduire(k,avecDessin){const w=Math.ceil(W/k),h=Math.ceil(H/k),l={},a=ar
   for(const n in L)if(L[n]&&(!avecDessin||n==='mat'||n==='paint'))l[n]=n==='rgb'?moyenner(L[n],4,k,w,h,Uint8ClampedArray):piquer(L[n],4,k,w,h);
   if(!avecDessin)return{W:w,H:h,L:l,art:null};
   const p=(x,n=1)=>x&&piquer(x,n,k,w,h),m=(x,n,T)=>x&&moyenner(x,n,k,w,h,T);
-  return{W:w,H:h,L:l,art:{foret:a.foret,net:a.net,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
+  return{W:w,H:h,L:l,art:{net:a.net,riche:a.riche,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
 
 /* ---------- propositions de bord de mer ---------- */
 function mer(){ // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers
