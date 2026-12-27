@@ -1,0 +1,177 @@
+/* Moteur de dessin « Encre et aplats ».
+   Entrée : pixels RGBA d'une photo. Sortie : des aplats (étiquette + palette) et un trait à l'encre.
+   Aucune dépendance à la page : ce fichier peut être testé ou remplacé seul.
+     1. teintes()      photo -> couleurs perceptuelles (OKLab), ciel et ombres rééquilibrés
+     2. courant()      sens local des formes, pour lisser et tracer « dans le fil »
+     3. lisser()       efface la matière photo sans toucher aux bords
+     4. aplatir()      petit nombre de teintes, sans miettes
+     5. encrer()       trait continu, d'épaisseur variable, sans points isolés              */
+const Moteur=(()=>{
+const borne=(v,a,b)=>v<a?a:v>b?b:v;
+
+/* ---------- couleurs ---------- */
+const LIN=new Float32Array(256);for(let i=0;i<256;i++){const c=i/255;LIN[i]=c<=.04045?c/12.92:((c+.055)/1.055)**2.4}
+const versOk=(r,g,b)=>{r=LIN[r|0];g=LIN[g|0];b=LIN[b|0];
+  const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+  return[100*(.2104542553*l+.793617785*m-.0040720468*s),100*(1.9779984951*l-2.428592205*m+.4505937099*s),100*(.0259040371*l+.7827717662*m-.808675766*s)]};
+const gam=c=>255*(c<=.0031308?12.92*Math.max(0,c):1.055*c**(1/2.4)-.055);
+const versRgb=(L,a,b)=>{L/=100;a/=100;b/=100;
+  const l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,s=(L-.0894841775*a-1.291485548*b)**3;
+  return[gam(4.0767416621*l-3.3077115913*m+.2309699292*s),gam(-1.2684380046*l+2.6097574011*m-.3413193965*s),gam(-.0041960863*l-.7034186147*m+1.707614701*s)].map(v=>borne(v,0,255))};
+
+// réveille les couleurs éteintes sans saturer celles qui sont déjà vives
+const vif=(L,a,b)=>{const k=1+.6*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
+
+/* ---------- flou ---------- */
+function flou(a,W,H,r,n=2){ // flou moyen, n passages
+  r=Math.max(1,Math.round(r));const k=1/(2*r+1);let s=a;
+  for(let q=0;q<n;q++){const t=new Float32Array(W*H),o=new Float32Array(W*H);
+    for(let y=0;y<H;y++){const b=y*W;let v=s[b]*r;for(let i=0;i<=r;i++)v+=s[b+Math.min(W-1,i)];
+      for(let x=0;x<W;x++){t[b+x]=v*k;v+=s[b+Math.min(W-1,x+r+1)]-s[b+Math.max(0,x-r)]}}
+    const v=new Float32Array(W);for(let x=0;x<W;x++){v[x]=t[x]*r;for(let i=0;i<=r;i++)v[x]+=t[Math.min(H-1,i)*W+x]}
+    for(let y=0;y<H;y++){const b=y*W,p=Math.min(H-1,y+r+1)*W,m=Math.max(0,y-r)*W;for(let x=0;x<W;x++){o[b+x]=v[x]*k;v[x]+=t[p+x]-t[m+x]}}
+    s=o}
+  return s}
+
+/* ---------- 1. teintes ---------- */
+function teintes(rgb,W,H){
+  const N=W*H,L=new Float32Array(N),A=new Float32Array(N),B=new Float32Array(N),h=new Uint32Array(101);
+  for(let p=0,o=0;p<N;p++,o+=4){const c=versOk(rgb[o],rgb[o+1],rgb[o+2]);L[p]=c[0];A[p]=c[1];B[p]=c[2];h[borne(c[0],0,100)|0]++}
+  const pct=f=>{let s=0;for(let i=0;i<101;i++){s+=h[i];if(s>=f*N)return i}return 100};
+  // étale doucement la lumière, jamais au point de dénaturer une photo claire ou brumeuse
+  const lo=Math.min(38,pct(.01)),hi=Math.max(75,pct(.99)),k=Math.min(1.35,(97-20)/(hi-lo));
+  for(let p=0;p<N;p++)L[p]=borne(97-(hi-L[p])*k,0,100);
+  return[L,A,B]}
+
+/* ---------- 2. courant ---------- */
+function courant(c,W,H,r){
+  const N=W*H,E=new Float32Array(N),F=new Float32Array(N),G=new Float32Array(N);
+  for(const a of c)for(let y=1;y<H-1;y++)for(let p=y*W+1,e=p+W-2;p<e;p++){
+    const gx=a[p+1-W]+2*a[p+1]+a[p+1+W]-a[p-1-W]-2*a[p-1]-a[p-1+W],gy=a[p+W-1]+2*a[p+W]+a[p+W+1]-a[p-W-1]-2*a[p-W]-a[p-W+1];
+    E[p]+=gx*gx;F[p]+=gx*gy;G[p]+=gy*gy}
+  const e=flou(E,W,H,r),f=flou(F,W,H,r),g=flou(G,W,H,r),tx=new Float32Array(N),ty=new Float32Array(N),force=new Float32Array(N);
+  for(let p=0;p<N;p++){const a=.5*Math.atan2(2*f[p],e[p]-g[p]);tx[p]=-Math.sin(a);ty[p]=Math.cos(a);force[p]=Math.sqrt(Math.max(0,e[p]+g[p]))/8}
+  return{tx,ty,force}}
+
+/* ---------- 3. lisser ---------- */
+function lisser(c,W,H,fl,rayon,ecart,tours){ // filtre bilatéral en travers puis le long du courant
+  const N=W*H,{tx,ty}=fl,k=64/(ecart*ecart),EXP=new Float32Array(1025);for(let i=0;i<1025;i++)EXP[i]=Math.exp(-i/128);
+  // 64 directions précalculées sur un demi-tour, 31 pas au plus
+  const OX=new Int32Array(2048),OY=new Int32Array(2048),dir=new Uint8Array(N);
+  for(let d=0;d<64;d++)for(let i=0;i<32;i++){OX[d*32+i]=Math.round(Math.cos(d*Math.PI/64)*i);OY[d*32+i]=Math.round(Math.sin(d*Math.PI/64)*i)}
+  for(let p=0;p<N;p++)dir[p]=(Math.round(Math.atan2(ty[p],tx[p])*64/Math.PI)+128)%64;
+  let[L,A,B]=c;
+  for(let t=0;t<tours*2;t++){const l=new Float32Array(N),a=new Float32Array(N),b=new Float32Array(N),R=Math.min(31,Math.round(rayon*(t%2?1.4:1)));
+    for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){
+      const v=t%2?dir[p]:(dir[p]+32)%64,l0=L[p],a0=A[p],b0=B[p],sur=x>=R&&y>=R&&x<W-R&&y<H-R;let w=1,sl=l0,sa=a0,sb=b0;
+      for(let i=1,j=v*32+1;i<=R;i++,j++){const ox=OX[j],oy=OY[j],o=oy*W+ox;
+        for(let s=0;s<2;s++){if(!sur){const X=s?x-ox:x+ox,Y=s?y-oy:y+oy;if(X<0||Y<0||X>=W||Y>=H)continue}
+          const q=s?p-o:p+o,e=L[q]-l0,f=A[q]-a0,h=B[q]-b0,u=(e*e+2*(f*f+h*h))*k;if(u>=1024)continue;const g=EXP[u|0];w+=g;sl+=g*L[q];sa+=g*A[q];sb+=g*B[q]}}
+      l[p]=sl/w;a[p]=sa/w;b[p]=sb/w}
+    L=l;A=a;B=b}
+  return[L,A,B]}
+
+function trancher(c,W,H,r,tours,net){ // filtre de choc : un bord flou redevient net, donc un seul aplat de chaque côté.
+  // net (0 à 1) : là où la photo est déjà précise (visages, yeux), on s'arrête tôt pour ne pas empâter
+  const N=W*H;let[L,A,B]=c;
+  for(let t=0;t<tours;t++){const f=flou(L,W,H,r),l=L.slice(),a=A.slice(),b=B.slice();
+    for(let y=2;y<H-2;y++)for(let x=2,p=y*W+2;x<W-2;x++,p++){if(t>=tours*(1-.8*net[p]))continue;
+      const gx=(f[p+1]-f[p-1])/2,gy=(f[p+W]-f[p-W])/2,g=gx*gx+gy*gy;if(g<.004)continue;
+      const v=(gx*gx*(f[p+1]+f[p-1]-2*f[p])+2*gx*gy*(f[p+W+1]+f[p-W-1]-f[p+W-1]-f[p-W+1])/4+gy*gy*(f[p+W]+f[p-W]-2*f[p]))/g;if(Math.abs(v)<.01)continue;
+      const n=1/Math.sqrt(g),o=Math.round(gx*n)+Math.round(gy*n)*W,q=v<0?p+o:p-o;
+      if(v<0?L[q]>L[p]:L[q]<L[p]){l[p]=L[q];a[p]=A[q];b[p]=B[q]}}
+    L=l;A=a;B=b}
+  return[L,A,B]}
+
+/* ---------- 4. aplatir ---------- */
+const PC=2.2; // poids de la couleur face à la lumière : garde les petites touches vives
+function palette([L,A,B],N,sub,k){
+  const pts=[],pas=Math.max(7,N/16000|0);for(let p=pas>>1;p<N;p+=pas){pts.push([L[p],A[p]*PC,B[p]*PC,sub[p]?1.6:1])}
+  const d2=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+  const pal=[pts.reduce((m,p)=>p[0]>m[0]?p:m).slice(0,3)],D=pts.map(p=>d2(p,pal[0]));
+  let g=1234567;const rnd=()=>(g=g*16807%2147483647)/2147483647;
+  while(pal.length<k){let s=0;for(let i=0;i<pts.length;i++)s+=D[i]*pts[i][3];if(s<1)break;let u=rnd()*s,i=0;while(i<pts.length-1&&(u-=D[i]*pts[i][3])>0)i++;
+    const c=pts[i].slice(0,3);pal.push(c);for(let j=0;j<pts.length;j++)D[j]=Math.min(D[j],d2(pts[j],c))}
+  for(let t=0;t<14;t++){const s=pal.map(()=>[0,0,0,0]);for(const p of pts){let b=0,bd=1e9;for(let i=0;i<pal.length;i++){const d=d2(p,pal[i]);if(d<bd){bd=d;b=i}}const q=s[b],w=p[3];q[0]+=p[0]*w;q[1]+=p[1]*w;q[2]+=p[2]*w;q[3]+=w}
+    s.forEach((q,i)=>{if(q[3])pal[i]=[q[0]/q[3],q[1]/q[3],q[2]/q[3]]})}
+  return pal.sort((a,b)=>a[0]-b[0])}
+function etiqueter([L,A,B],N,pal){const z=new Uint8Array(N),k=pal.length;
+  for(let p=0;p<N;p++){let b=0,bd=1e9;const l=L[p],a=A[p]*PC,c=B[p]*PC;for(let i=0;i<k;i++){const q=pal[i],d=(l-q[0])**2+(a-q[1])**2+(c-q[2])**2;if(d<bd){bd=d;b=i}}z[p]=b}return z}
+function arrondir(z,W,H,k,r){ // vote local : bords souples, comme coupés aux ciseaux
+  const N=W*H,o=new Uint8Array(N),best=new Float32Array(N).fill(-1);
+  for(let c=0;c<k;c++){const m=new Float32Array(N);let n=0;for(let p=0;p<N;p++)if(z[p]===c){m[p]=1;n++}if(!n)continue;const b=flou(m,W,H,r);for(let p=0;p<N;p++)if(b[p]>best[p]){best[p]=b[p];o[p]=c}}
+  return o}
+function miettes(z,W,H,pal,aire){ // rattache chaque petite tache à la voisine la plus proche en teinte
+  const N=W*H,vu=new Uint8Array(N),pile=new Int32Array(N);
+  for(let s=0;s<N;s++){if(vu[s])continue;const l=z[s];let n=1,i=0;pile[0]=s;vu[s]=1;const bord=new Map();
+    while(i<n){const p=pile[i++],x=p%W;for(let j=0;j<4;j++){const q=j===0?(x?p-1:-1):j===1?(x<W-1?p+1:-1):j===2?p-W:p+W;if(q<0||q>=N)continue;
+        if(z[q]===l){if(!vu[q]){vu[q]=1;pile[n++]=q}}else if(n<aire)bord.set(z[q],(bord.get(z[q])||0)+1)}}
+    if(n>=aire||!bord.size)continue;
+    let b=-1,bs=-1;for(const[m,c]of bord){const d=Math.hypot(pal[m][0]-pal[l][0],pal[m][1]-pal[l][1],pal[m][2]-pal[l][2]),v=c/(6+d);if(v>bs){bs=v;b=m}}
+    // une petite tache très contrastée (œil, fenêtre) mérite de rester
+    const d=Math.hypot(pal[b][0]-pal[l][0],pal[b][1]-pal[l][1],pal[b][2]-pal[l][2]);if(d>32&&n>aire*.3)continue;
+    for(let j=0;j<n;j++)z[pile[j]]=b}
+  return z}
+
+/* ---------- 5. encrer ---------- */
+function encrer(L,W,H,fl,ep,quantite){
+  const N=W*H,{tx,ty}=fl,sc=ep,ss=ep*1.6,R=Math.ceil(ss*2.2),wc=[],ws=[];let nc=0,ns=0;
+  for(let i=0;i<=R;i++){wc[i]=Math.exp(-i*i/(2*sc*sc));ws[i]=Math.exp(-i*i/(2*ss*ss));nc+=i?2*wc[i]:wc[i];ns+=i?2*ws[i]:ws[i]}
+  const w=wc.map((v,i)=>v/nc-ws[i]/ns),dog=new Float32Array(N);
+  const lire=(X,Y)=>{X=borne(X,0,W-1.001);Y=borne(Y,0,H-1.001);const x=X|0,y=Y|0,u=X-x,v=Y-y,p=y*W+x;return(L[p]*(1-u)+L[p+1]*u)*(1-v)+(L[p+W]*(1-u)+L[p+W+1]*u)*v};
+  for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){if(fl.force[p]<.12)continue;const dx=-ty[p],dy=tx[p];let s=w[0]*L[p];for(let i=1;i<=R;i++)s+=w[i]*(lire(x+dx*i,y+dy*i)+lire(x-dx*i,y-dy*i));dog[p]=s}
+  // on suit le courant : un trait continu ressort, un grain isolé disparaît
+  const M=Math.round(ep*6),out=new Float32Array(N),seuil=1.9-quantite*.17;
+  for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){if(fl.force[p]<.12)continue;let s=dog[p],n=1;
+    for(let sens=-1;sens<2;sens+=2){let X=x,Y=y,vx=tx[p]*sens,vy=ty[p]*sens;
+      for(let i=1;i<=M;i++){X+=vx;Y+=vy;const a=Math.round(X),b=Math.round(Y);if(a<0||b<0||a>=W||b>=H)break;const q=b*W+a,g=1-i/(M+1);s+=dog[q]*g;n+=g;let ux=tx[q],uy=ty[q];if(ux*vx+uy*vy<0){ux=-ux;uy=-uy}vx=ux;vy=uy}}
+    out[p]=borne((-s/n-seuil)/1.1+.5,0,1)}
+  return out}
+
+// contour des grandes formes : là où deux aplats se touchent sur un vrai bord, y compris entre deux couleurs de même clarté
+function contours([L,A,B],z,W,H,fl,ep,seuil){
+  const N=W*H,m=new Float32Array(N),e=Math.max(3,Math.round(ep*2));
+  for(let y=e;y<H-e;y++)for(let x=e,p=y*W+e;x<W-e;x++,p++){if(z[p]===z[p+1]&&z[p]===z[p+W])continue;
+    const o=Math.round(-fl.ty[p]*e)+Math.round(fl.tx[p]*e)*W,a=p+o,b=p-o,d=Math.hypot(L[a]-L[b],1.6*(A[a]-A[b]),1.6*(B[a]-B[b]));
+    m[p]=borne((d-seuil)/14,0,1)}
+  // l'épaisseur suit le contraste, avec une légère respiration de la main
+  const o=new Float32Array(N),R=ep*.95,n=Math.ceil(R+1);
+  for(let y=n;y<H-n;y++)for(let x=n,p=y*W+n;x<W-n;x++,p++){if(!m[p])continue;
+    const t=R*(.45+.55*m[p])*(1+.22*Math.sin(x*.021+y*.013)*Math.sin(y*.027-x*.009));
+    for(let j=-n;j<=n;j++)for(let i=-n;i<=n;i++){const v=borne(t+.5-Math.hypot(i,j),0,1)*Math.min(1,.35+m[p]);if(v>o[p+j*W+i])o[p+j*W+i]=v}}
+  return o}
+function sansBouts(out,W,H,mini){ // retire les bouts de trait trop courts
+  const N=W*H,vu=new Uint8Array(N),pile=new Int32Array(N);
+  for(let s=0;s<N;s++){if(vu[s]||out[s]<.35)continue;let n=1,i=0;pile[0]=s;vu[s]=1;let x0=W,x1=0,y0=H,y1=0;
+    while(i<n){const p=pile[i++],x=p%W,y=p/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;for(let b=-1;b<2;b++)for(let a=-1;a<2;a++){const X=x+a,Y=y+b;if(X<0||Y<0||X>=W||Y>=H)continue;const q=Y*W+X;if(!vu[q]&&out[q]>=.35){vu[q]=1;pile[n++]=q}}}
+    if(Math.hypot(x1-x0,y1-y0)<mini)for(let j=0;j<n;j++)out[pile[j]]=0}
+  return out}
+
+/* ---------- ensemble ---------- */
+// o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité)
+function dessiner(rgb,W,H,sub,o){
+  const N=W*H,u=Math.max(W,H)/1400,brut=teintes(rgb,W,H);
+  const doux=brut.map(a=>flou(a,W,H,1,1)),fl=courant(doux,W,H,2*u);
+  let lisse=lisser(doux,W,H,fl,3+o.simple*.6*u,5+o.simple*1.1,2);
+  const fonds=flou(brut[0],W,H,3*u),ecart=new Float32Array(N);for(let p=0;p<N;p++)ecart[p]=Math.abs(brut[0][p]-fonds[p]);
+  const net=flou(ecart,W,H,9*u);for(let p=0;p<N;p++)net[p]=borne((net[p]-1)/3,0,1);
+  lisse=trancher(lisse,W,H,(1+o.simple*.35)*u,Math.round((3+o.simple*1.4)*u),net);
+  lisse=lisser(lisse,W,H,courant(lisse,W,H,2*u),3+o.simple*.5*u,4+o.simple,1);
+  const pal=palette(lisse,N,sub,o.teintes),k=pal.length;
+  let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
+  const aire=(20+o.simple**2*7)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
+  const line=new Uint8Array(N);
+  if(o.trait){const ep=(.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
+    const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
+    const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.5),t=new Float32Array(N);
+    for(let p=0;p<N;p++)t[p]=Math.max(bord[p],gros[p]*.95,fin?fin[p]*.75:0);
+    sansBouts(t,W,H,mini);const net=flou(t,W,H,1);for(let p=0;p<N;p++)line[p]=255*borne((net[p]-.16)*1.75,0,1)}
+  // zones calmes (ciel, mer) : l'aplat garde une part du dégradé réel, comme un lavis ;
+  const g=flou(fl.force,W,H,4*u),rvb=pal.map(c=>vif(c[0],c[1]/PC,c[2]/PC)),nuance=new Int8Array(N*3);
+  // ailleurs seule la couleur est nuancée, pas la clarté : l'aplat reste franc mais un œil bleu reste bleu
+  for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
+    const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
+  const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
+  return{lab,pal:[...rvb,...rvb],nf:k,line,nuance}}
+return{dessiner,flou}
+})();

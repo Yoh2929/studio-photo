@@ -37,12 +37,21 @@ h2{font-size:15px;margin:16px 0 0}
 <label>Zoom<input type="range" id="zoom" min="50" max="300" value="100"></label>
 <label>Position gauche / droite<input type="range" id="panx" min="-100" max="100" value="0"></label>
 <label>Position haut / bas<input type="range" id="pany" min="-100" max="100" value="0"></label>
+<label>Dessin<select id="dessin"><option value="encre">Encre et aplats</option><option value="classique">Ancien dessin</option></select></label>
+<div data-dessin="encre">
+<label>Simplifier<input type="range" id="nsimp" min="1" max="10" value="4"></label>
+<label>Nombre de couleurs<input type="range" id="ndet" min="5" max="40" value="22"></label>
+<label>Épaisseur du trait<input type="range" id="ntrait" min="0" max="10" value="4"></label>
+<label>Quantité de traits<input type="range" id="nfin" min="0" max="10" value="6"></label>
+</div>
+<div data-dessin="classique" hidden>
 <label>Formes plus simples<input type="range" id="simp" min="2" max="12" value="5"></label>
 <label>Détails du sujet (nombre de teintes)<input type="range" id="det" min="3" max="24" value="11"></label>
 <label>Détails du fond<input type="range" id="detbg" min="2" max="20" value="7"></label>
 <label>Contour du sujet<input type="range" id="outline" min="0" max="12" value="5"></label>
 <label>Traits intérieurs<input type="range" id="lines" min="0" max="4" value="2"></label>
 <label>Traits fins (yeux, poils, plis)<input type="range" id="fine" min="0" max="10" value="6"></label>
+</div>
 </section>
 
 <section data-tab="Style" hidden>
@@ -119,6 +128,7 @@ h2{font-size:15px;margin:16px 0 0}
 <div class="row"><button class="main wide" id="save">Enregistrer l'image</button><button class="wide" id="sheet">Planche A4 de 6 dessous de verre</button></div>
 </section>
 </main>
+<script src="moteur.js"></script>
 <script>
 const $=id=>document.getElementById(id),view=$('view'),vx=view.getContext('2d');
 const msg=t=>$('msg').textContent=t;
@@ -147,7 +157,7 @@ function touch(){view.style.touchAction=(tab==='Retouche'&&$('tool').value)||((t
 
 /* ---------- styles ---------- */
 const T={
- 'Affiche rétro':{mix:['#f4eacc',.2],sat:1.15},
+ 'Affiche rétro':{mix:['#f9ead6',.16],sat:1.25},
  'Naturel':{sat:1.1},
  'Bande dessinée':{sat:1.6,con:1.2},
  'Pastel':{mix:['#fff4ec',.4],sat:.95},
@@ -228,6 +238,11 @@ function build(){ // étape lourde : formes, teintes et traits
   const fix=read(maps.fix),auto=maps.subject?read(maps.subject):null,raw=new Uint8Array(N);
   for(let p=0;p<N;p++){raw[p]=fix[p*4+3]>128?(fix[p*4]>128?1:0):hole[p]?0:auto&&auto[p*4]>110?1:0}
   const sub=smoothLabels(raw,2,3),s=+$('simp').value;
+  if($('dessin').value==='encre'){
+    art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:+$('ndet').value,simple:+$('nsimp').value,trait:+$('ntrait').value,finesse:+$('nfin').value})};
+    const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
+    const v=art.pal.map(c=>.3*c[0]+.59*c[1]+.11*c[2]);art.lum=lum;art.tone=blur(blur(lum,5),5);art.range=[Math.min(...v),Math.max(...v)];
+    recolor();return}
   const ch=[0,1,2].map(c=>{const a=new Float32Array(N);for(let p=0;p<N;p++)a[p]=rgb[p*4+c];return a});
   const soft=r=>{const b=ch.map(a=>blur(blur(a,r),r)),o=new Float32Array(N*3);for(let p=0;p<N;p++)for(let c=0;c<3;c++)o[p*3+c]=b[c][p];return o};
   const fine=soft(Math.max(1,s>>1)),coarse=soft(s);
@@ -267,7 +282,7 @@ function recolor(){ // étape rapide : couleurs
   for(let p=0;p<N;p++){const o=p*4,m=mat[p];let c;
     if(m===1){const u=Math.min(1,(p/W|0)/skyBottom);c=[0,1,2].map(k=>g[0][k]+(g[1][k]-g[0][k])*u)}
     else if(m){const t=q[m],v=tone[p];c=mc[m][v>t[2]?3:v>t[1]?2:v>t[0]?1:0]}
-    else c=cols[lab[p]];
+    else{c=cols[lab[p]];if(art.nuance){const n=art.nuance,j=p*3;if(T[theme].ramp){const v=.3*n[j]+.59*n[j+1]+.11*n[j+2];c=[c[0]+v,c[1]+v,c[2]+v]}else c=[c[0]+n[j],c[1]+n[j+1],c[2]+n[j+2]]}}
     d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=see&&!sub[p]&&!m?0:255}
   // recolorations manuelles
   const P=place(),paint=read(maps.paint);
@@ -277,7 +292,7 @@ function recolor(){ // étape rapide : couleurs
   for(let p=0;p<N;p++)if(paint[p*4+3]>128){d[p*4]=paint[p*4];d[p*4+1]=paint[p*4+1];d[p*4+2]=paint[p*4+2];d[p*4+3]=255}
   // traits
   const ink=hex($('ink').value);
-  for(let p=0;p<N;p++){let a=line[p]/255;if(!a)continue;if(mat[p]===1)continue;const o=p*4;if(!d[o+3]){if(!sub[p]&&line[p]<255)continue;d[o+3]=255}
+  for(let p=0;p<N;p++){let a=line[p]/255;if(!a)continue;if(mat[p]===1)continue;const o=p*4;if(!d[o+3]){if(!sub[p]&&(art.nuance||line[p]<255))continue;d[o+3]=255}
     for(let k=0;k<3;k++)d[o+k]+=(ink[k]-d[o+k])*a}
   artCanvas.width=W;artCanvas.height=H;const x=cx2(artCanvas);x.putImageData(img,0,0);
   // matières : vaguelettes, grains, brins
@@ -375,16 +390,19 @@ function compose(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(view.wi
 /* ---------- réglages ---------- */
 let timer=0;
 function later(fn,ms=200){clearTimeout(timer);timer=setTimeout(async()=>{msg('Dessin en cours…');await new Promise(r=>setTimeout(r,30));try{fn();msg(photo?'':'Choisissez une photo pour commencer.')}catch(e){msg('Erreur : '+e.message)}},ms)}
-for(const id of ['zoom','panx','pany','simp','det','detbg','outline','lines','fine'])$(id).oninput=()=>later(build,350);
+for(const id of ['nsimp','ndet','ntrait','nfin','zoom','panx','pany','simp','det','detbg','outline','lines','fine'])$(id).oninput=()=>later(build,350);
 for(const id of ['force','bg','ink'])$(id).oninput=()=>later(recolor,120);
 for(const id of ['bg1','bg2','grain','frame','fw','fc'])$(id).oninput=compose;
 for(const e of document.querySelectorAll('[data-adj]'))e.oninput=()=>{adj[$('target').value][e.dataset.adj]=+e.value;later(recolor,120)};
 const showAdj=()=>{for(const e of document.querySelectorAll('[data-adj]'))e.value=adj[$('target').value][e.dataset.adj]||0};
 $('target').oninput=showAdj;
 $('resetadj').onclick=()=>{adj.all={};adj.sub={};adj.back={};showAdj();later(recolor,0)};
+const showDessin=()=>{for(const d of document.querySelectorAll('[data-dessin]'))d.hidden=d.dataset.dessin!==$('dessin').value};
+$('dessin').oninput=()=>{showDessin();later(build,0)};
 $('tool').oninput=touch;
 function sizeDoc(){const[a,b]=$('format').value.replace('r','').split('x').map(Number),k=1400/Math.max(a,b);W=Math.round(a*k);H=Math.round(b*k);N=W*H}
-$('format').oninput=()=>{sizeDoc();art=null;compose();later(build,50)};
+let formatChoisi=false;
+$('format').oninput=()=>{formatChoisi=true;sizeDoc();art=null;compose();later(build,50)};
 
 /* ---------- texte et éléments ---------- */
 const keys={t_text:'text',t_font:'font',t_size:'size',t_space:'space',t_curve:'curve',t_rot:'rot',t_color:'color',t_edge:'edge',t_stroke:'stroke',t_fx:'fx',s_size:'size',s_rot:'rot',s_color:'color'};
@@ -450,7 +468,7 @@ $('sea').onclick=()=>{if(!art)return;later(()=>{
 const script=src=>new Promise((ok,ko)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('chargement de '+src.split('/').pop()));document.head.append(e)});
 const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function loadEngine(){
-  await script('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/ort.wasm.min.js');await script('wasm.js');await script('model.js');
+  await script('ort.js');await script('wasm.js');await script('model.js');
   ort.env.wasm.numThreads=1;const wasm=bytes(window.ORT_WASM),net=window.fetch.bind(window);
   window.fetch=(u,o)=>String(u&&u.url||u).endsWith('.wasm')?Promise.resolve(new Response(wasm,{headers:{'Content-Type':'application/wasm'}})):net(u,o);
   return ort.InferenceSession.create(bytes(window.MODEL),{executionProviders:['wasm']});
@@ -467,7 +485,9 @@ $('file').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;let img;try{img=await loadImg(f)}catch{msg('Photo illisible : essayez un JPEG ou un PNG.');return}
   const k=Math.min(1,1400/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k);
   maps={subject:null,fix:mk(w,h),mat:mk(w,h),paint:mk(w,h),erase:mk(w,h)};recolors=[];history=[];art=null;photo=img;
-  $('zoom').value=100;$('panx').value=0;$('pany').value=0;sizeDoc();
+  $('zoom').value=100;$('panx').value=0;$('pany').value=0;
+  if(!formatChoisi){const q=img.width/img.height;$('format').value=q>1.12?'4000x3000':q<.89?'3000x4000':'2362x2362'} // le format suit la photo tant qu'on n'en a pas choisi un
+  sizeDoc();
   msg('Détection du sujet… (un peu long la première fois)');await new Promise(r=>setTimeout(r,60));
   let fail='';try{maps.subject=await detect(img)}catch(err){engine=null;fail=String(err&&err.message||err).slice(0,100)}
   focus=[.5,.5];if(maps.subject){const d=cx2(maps.subject).getImageData(0,0,320,320).data;let n=0,a=0,b=0;for(let p=0;p<102400;p++)if(d[p*4]>128){n++;a+=p%320;b+=p/320|0}if(n)focus=[a/n/320,b/n/320]}
@@ -475,12 +495,13 @@ $('file').onchange=async e=>{
 };
 
 /* ---------- mémoriser, enregistrer ---------- */
-const LOOK=['simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
+const LOOK=['dessin','nsimp','ndet','ntrait','nfin','simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
 $('store').onclick=()=>{try{localStorage.setItem('studio',JSON.stringify({theme,adj,v:Object.fromEntries(LOOK.map(i=>[i,$(i).value]))}));msg('Style mémorisé sur cet appareil.')}catch{msg('Mémorisation impossible ici.')}};
-$('recall').onclick=()=>{try{const d=JSON.parse(localStorage.getItem('studio'));if(!d){msg('Aucun style mémorisé.');return}for(const i in d.v)$(i).value=d.v[i];Object.assign(adj,d.adj);theme=d.theme;for(const b of $('themes').children)b.setAttribute('aria-pressed',b.textContent===theme);showAdj();later(build,0)}catch{msg('Impossible de reprendre ce style.')}};
-async function send(c,name){const dl=await downloads;if(!dl){msg('Enregistrement indisponible ici : appuyez longuement sur l\'image.');return}
-  const type=name.endsWith('png')?'image/png':'image/jpeg',blob=await new Promise(r=>c.toBlob(r,type,.94));
-  try{await dl.save({filename:name,data:blob});msg('Image enregistrée.')}catch{msg('Enregistrement annulé ou refusé.')}}
+$('recall').onclick=()=>{try{const d=JSON.parse(localStorage.getItem('studio'));if(!d){msg('Aucun style mémorisé.');return}for(const i in d.v)$(i).value=d.v[i];showDessin();Object.assign(adj,d.adj);theme=d.theme;for(const b of $('themes').children)b.setAttribute('aria-pressed',b.textContent===theme);showAdj();later(build,0)}catch{msg('Impossible de reprendre ce style.')}};
+async function send(c,name){const dl=await downloads,type=name.endsWith('png')?'image/png':'image/jpeg',blob=await new Promise(r=>c.toBlob(r,type,.94));
+  if(dl){try{await dl.save({filename:name,data:blob});msg('Image enregistrée.')}catch{msg('Enregistrement annulé ou refusé.')}return}
+  if(window.claude){msg('Enregistrement indisponible ici : appuyez longuement sur l\'image.');return} // page hébergée sans droit d'enregistrer
+  const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);msg('Image enregistrée dans vos téléchargements.')}
 const full=()=>{const[a,b]=$('format').value.replace('r','').split('x').map(Number),c=mk(a,b);render(c.getContext('2d'),a,b,false);return c};
 $('save').onclick=()=>{if(!art){msg('Choisissez d\'abord une photo.');return}send(full(),$('format').value.endsWith('r')?'illustration.png':'illustration.jpg')};
 $('sheet').onclick=()=>{if(!art){msg('Choisissez d\'abord une photo.');return}
