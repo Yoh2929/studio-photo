@@ -78,9 +78,18 @@ function dessiner(o,haut,ciel){
   const r=ramener(rgb,1400),c=ciel?Ciel.reperer(r.rgb,r.w,r.h):null,eau=Mer.reperer(r.rgb,r.w,r.h,c&&c.masque);
   art.ciel=c&&c.masque&&agrandir(c.masque,r);
   if(c&&c.objet){const fils=agrandir(c.objet.map(v=>v===2?1:0),r);for(let p=0;p<N;p++)if(fils[p]&&art.line[p]<215)art.line[p]=215} // mâts et fils : un trait d'encre
+  // la lumière du soir se garde : nuages et reflets de la photo restent, sans traits noirs en travers
+  const refl=art.riche&&!eau&&c?Mer.reflet(r.rgb,r.w,r.h,c.masque):null;art.reflet=null;
+  if(art.riche&&art.ciel){const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=art.ciel[p];art.voile=flou(f,2*Math.max(W,H)/1400,1)}else art.voile=null;
+  if(refl){const m=agrandir(refl,r),f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=m[p];art.reflet=flou(f,4*Math.max(W,H)/1400,2);poserNappe(rgb,m,art.reflet,9,16)}
+  if(art.voile)poserNappe(rgb,art.ciel,art.voile,16,0);
   art.eau=eau&&agrandir(eau,r);if(art.eau&&art.ciel)for(let p=0;p<N;p++)if(art.ciel[p])art.eau[p]=0;art.bleuEau=null;
   if(art.eau){const s=[0,0,0];let n=0;for(let p=0;p<N;p+=7)if(art.eau[p]){n++;for(let k=0;k<3;k++)s[k]+=rgb[p*4+k]}art.bleuEau=s.map(v=>v/n)}
 if(art.ciel&&haut>0)art.ciel.fill(1,0,Math.min(N,Math.floor(haut)*W))}
+
+function poserNappe(rgb,masque,bord,k,large){ // ciel ou eau redessinés en formes découpées, fondus au bord dans le reste du dessin
+  const n=Moteur.nappe(rgb,W,H,masque,k,large),f=art.fin,d=art.detail;if(!f||!d)return;
+  for(let p=0;p<N;p++){const v=bord[p];if(v<=0)continue;const t=v+d[p]*(1-v);for(let i=0;i<3;i++)f[p*3+i]=(n[p*3+i]*v+f[p*3+i]*d[p]*(1-v))/t;d[p]=t}}
 
 /* ---------- colorer ---------- */
 function tourner([r,g,b],deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a),k=(1-c)/3,q=Math.sqrt(1/3)*s;
@@ -144,9 +153,9 @@ function colorer(){
     const s=Y*W+X,c=hex(rc.color),m=rc.all?null:forme(s,lab),l=lab[s];
     for(let p=0;p<N;p++)if(m?m[p]:lab[p]===l){d[p*4]=c[0];d[p*4+1]=c[1];d[p*4+2]=c[2];d[p*4+3]=255}}
   if(L.paint)for(let p=0;p<N;p++)if(L.paint[p*4+3]>128){for(let k=0;k<3;k++)d[p*4+k]=L.paint[p*4+k];d[p*4+3]=255}
-  if(art.riche)adoucirBords(d);
+  const voile=!repeint&&art.voile;if(art.riche)adoucirBords(d);
   const encre=hex(C.encre).map(v=>art.riche?v*.55:v); // encre riche : presque noire, à peine teintée
-  for(let p=0;p<N;p++){const a=line[p]/255;if(!a||mat[p]===1&&!(bord&&bord[p]<.98)||mat[p]===2&&eau&&eau.dedans[p]>.9)continue;const o=p*4;if(!d[o+3]){if(!sub[p])continue;d[o+3]=255}
+  for(let p=0;p<N;p++){const a=line[p]/255*(voile?1-voile[p]:1)*(art.reflet?1-.6*art.reflet[p]:1);if(!a||mat[p]===1&&!(bord&&bord[p]<.98)||mat[p]===2&&eau&&eau.dedans[p]>.9)continue;const o=p*4;if(!d[o+3]){if(!sub[p])continue;d[o+3]=255}
     for(let k=0;k<3;k++)d[o+k]+=(encre[k]-d[o+k])*a}
   const image=toile(W,H),x=cx2(image);x.putImageData(img,0,0);
   let sol=null;if(bord){const c=new ImageData(new Uint8ClampedArray(d),W,H);for(let p=0;p<N;p++)c.data[p*4+3]=mat[p]===1?line[p]:255;sol=toile(W,H);cx2(sol).putImageData(c,0,0)} // décor sans ciel, pour glisser le titre derrière
@@ -180,7 +189,7 @@ function reduire(k,avecDessin){const w=Math.ceil(W/k),h=Math.ceil(H/k),l={},a=ar
   for(const n in L)if(L[n]&&(!avecDessin||n==='mat'||n==='paint'))l[n]=n==='rgb'?moyenner(L[n],4,k,w,h,Uint8ClampedArray):piquer(L[n],4,k,w,h);
   if(!avecDessin)return{W:w,H:h,L:l,art:null};
   const p=(x,n=1)=>x&&piquer(x,n,k,w,h),m=(x,n,T)=>x&&moyenner(x,n,k,w,h,T);
-  return{W:w,H:h,L:l,art:{net:a.net,riche:a.riche,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
+  return{W:w,H:h,L:l,art:{net:a.net,riche:a.riche,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),voile:p(a.voile),reflet:p(a.reflet),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
 
 /* ---------- propositions de bord de mer ---------- */
 function mer(){ // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers

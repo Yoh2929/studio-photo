@@ -22,6 +22,8 @@ const versRgb=(L,a,b)=>{L/=100;a/=100;b/=100;
 // réveille les couleurs éteintes sans saturer celles qui sont déjà vives
 const vif=(L,a,b)=>{const k=1+.6*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
 
+// encre riche : pareil, mais un blanc à l'ombre ou au crépuscule ne vire pas au bleu électrique
+const franc=(L,a,b)=>{const c=Math.hypot(a,b),g=borne((c-1.2)/3.4,0,1),k=.45+.55*g+.6*g*Math.exp(-c/7)*(1-(L/100)**4)*borne(1+b/3,0,1),f=1-.55*borne(-b/3,0,1)*borne((L-40)/25,0,1)*borne((24-c)/9,0,1);return versRgb(L,a*k*f,b*k*f)};
 // un gris reste gris (pas de taches rosées ou verdâtres sur la pierre), une vraie couleur est réveillée
 const calme=(L,a,b)=>{const g=borne((Math.hypot(a,b)-1.2)/3.4,0,1),k=.45+.55*g+.6*g*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
 
@@ -259,7 +261,7 @@ function dessiner(rgb,W,H,sub,o){
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
   if(garde)z=miettes(z,W,H,pal,aire*9,garde,o.tri);
   z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5,garde,o.tri);
-  const net2=o.plume&&o.riche?Gravure.dessiner(brut,W,H,t0,Math.max(u,t0**.7),o,{flou,courant,lisser,trancher,dog,versRgb:calme}):null;
+  const net2=o.plume&&o.riche?Gravure.dessiner(brut,W,H,t0,Math.max(u,t0**.7),o,{flou,courant,lisser,trancher,dog,versRgb:franc}):null;
   const fidele=net2||(o.detail||o.plume&&o.precis)?net2||detailler(brut,W,H,o.plume?{...o,trait:0}:o,u):null,line=new Uint8Array(N);
   if(o.trait&&!o.plume){const ep=(o.trait<1?.36:.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
@@ -270,20 +272,30 @@ function dessiner(rgb,W,H,sub,o){
       const longs=sansBouts(t.slice(),W,H,110*u),d=o.detail;for(let p=0;p<N;p++)if(d[p])t[p]=t[p]*(1-d[p])+d[p]*Math.max(longs[p]*.55,fidele.trait[p]*.8)}
     const net=flou(t,W,H,1);for(let p=0;p<N;p++)line[p]=255*borne((net[p]-.16)*1.75,0,1)}
   // zones calmes (ciel, mer) : l'aplat garde une part du dégradé réel, comme un lavis ;
-  const g=flou(fl.force,W,H,4*u),rvb=pal.map(c=>vif(c[0],c[1]/PC,c[2]/PC)),nuance=new Int8Array(N*3);
+  const g=flou(fl.force,W,H,4*u),rvb=pal.map(c=>(o.riche?franc:vif)(c[0],c[1]/PC,c[2]/PC)),nuance=new Int8Array(N*3);
   // ailleurs seule la couleur est nuancée, pas la clarté : l'aplat reste franc mais un œil bleu reste bleu
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
-    const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
+    const c=(o.riche?franc:vif)(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  let traits=null,contour=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut);
+  let traits=null,contour=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);const ombre=v=>v<40?40-(40-v)*1.8:v;o.detail=lisible(o.riche?brut[0].map(ombre):brut[0],o.riche?clair.map(ombre):clair,o.detail,o.precis+(o.riche?2:0),W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut);
     if(net2){const D=o.detail,foison=flou(D,W,H,12*t0);line.set(encreRiche(net2.trait,D,N));
       // un trait court au milieu d'une pierre lisse n'est qu'une griffure ; dans le feuillage, l'encre riche suffit
       const autour=q=>{let s=0;for(const[x,y]of q.p)s+=foison[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))];return s/q.p.length},long=q=>{let s=0;for(let i=1;i<q.p.length;i++)s+=Math.hypot(q.p[i][0]-q.p[i-1][0],q.p[i][1]-q.p[i-1][1]);return s};
       if(traits)traits=traits.filter(q=>{const f=autour(q),l=long(q),a=q.p[0],b=q.p.at(-1),droit=Math.hypot(a[0]-b[0],a[1]-b[1])/(l||1);return l>(f<.3?58-24*q.f:60+60*f)*t0**.6*(droit<.55?1.9:1)});
-      if(o.objets){const c=Objets.contourner(brut,o.objets,W,H,t0,flou,foison);contour=Plume.tracer(c.trait,W,H,{poids:c.trait,u,mini:40*t0,ecart:9*t0,lisse:2.4*t0,bas:.12,haut:.35});
+      if(o.objets){const c=Objets.contourner(brut,o.objets,W,H,t0,flou,foison);contour=Plume.tracer(c.trait,W,H,{poids:c.trait,u,mini:75*t0,ecart:9*t0,lisse:2.4*t0,bas:.12,haut:.35});
         // le contour remplace les traits de plume qui le longent
         const m=new Float32Array(N);for(const q of contour)for(const[x,y]of q.p)m[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))]=1;const pres=flou(m,W,H,3*t0);
         if(traits)traits=traits.filter(q=>q.p.filter(([x,y])=>pres[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))]>.004).length<q.p.length*.5)}}}
   return{traits,contour,touches,nature:carte?carte.nature:0,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
-return{dessiner,flou,versOk,calme}
+// un ciel ou une eau de la photo, redessinés en formes découpées. masque : 1 = à redessiner ; large : étirement à plat (eau) ; k teintes
+function nappe(rgb,W,H,masque,k,large){
+  const N=W*H,t=Math.max(W,H)/1400;let c=teintes(rgb,W,H,true).map(v=>flou(v,W,H,1.2*t,1));
+  if(large)c=c.map(v=>{const r=Math.round(large*t),o=new Float32Array(N);for(let y=0;y<H;y++){let s=0,b=y*W;for(let i=-r;i<=r;i++)s+=v[b+borne(i,0,W-1)];for(let x=0;x<W;x++){o[b+x]=s/(2*r+1);s+=v[b+Math.min(W-1,x+r+1)]-v[b+Math.max(0,x-r)]}}return o});
+  if(large){let s=0,n=0;for(let p=0;p<N;p++)if(masque[p]){s+=c[0][p];n++}s/=n||1;c=[c[0].map(v=>borne(s+6+(v-s)*1.35,0,97)),c[1].map(v=>v*1.3),c[2].map(v=>v*1.3)]} // l'eau rend un peu plus de lumière que la photo n'en a gardé
+  c=lisser(c,W,H,courant(c,W,H,3*t),4*t+1,6,1);c=trancher(c,W,H,1.6*t,Math.round(4*t),new Float32Array(N));
+  let n=0;for(let p=0;p<N;p++)if(masque[p])n++;const q=c.map(v=>{const o=new Float32Array(n);for(let p=0,i=0;p<N;p++)if(masque[p])o[i++]=v[p];return o});
+  const pal=palette(q,n,new Uint8Array(n),k),z=miettes(arrondir(etiqueter(c,N,pal),W,H,pal.length,Math.max(1,t)),W,H,pal,(large?14:22)*t*t),out=new Uint8ClampedArray(N*3);
+  const cl=pal.map(v=>calme(v[0],v[1]/PC*1.05,v[2]/PC*1.05));for(let p=0;p<N;p++){const v=cl[z[p]];out[p*3]=v[0];out[p*3+1]=v[1];out[p*3+2]=v[2]}
+  return out}
+return{dessiner,nappe,flou,versOk,calme}
 })();

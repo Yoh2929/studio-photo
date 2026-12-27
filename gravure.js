@@ -7,11 +7,11 @@ const Gravure=(()=>{
 const borne=(v,a,b)=>v<a?a:v>b?b:v;
 function eclairer([L,A,B],W,H,g,flou){
   const N=W*H,b=flou(L,W,H,38*g),m=flou(L,W,H,7*g),l=new Float32Array(N),a=new Float32Array(N),c=new Float32Array(N);
-  for(let p=0;p<N;p++){const base=b[p]+(64-b[p])*.4,v=borne(base+(m[p]-b[p])*1.05+(L[p]-m[p])*1.3,0,100),k=1.12*(v+18)/(L[p]+18);l[p]=v;const s=borne(k,.9,1.45);a[p]=A[p]*s;c[p]=B[p]*s}
+  for(let p=0;p<N;p++){const base=b[p]+(64-b[p])*.4,v=borne(base+(m[p]-b[p])*1.05+(L[p]-m[p])*1.3,0,100),k=1.12*(v+18)/(L[p]+18);l[p]=v;const s=borne(k,.9,B[p]<0?1.45-Math.min(1,-B[p]/3)*.4:1.45);a[p]=A[p]*s;c[p]=B[p]*s}
   return[l,a,c]}
 function former(c,W,H,u,outils){
-  const{courant,lisser,trancher}=outils,N=W*H;let s=lisser(c,W,H,courant(c,W,H,1.2*u),2.4*u+.6,7,2);
-  s=trancher(s,W,H,Math.max(1,1.1*u),Math.round(3+2*u),new Float32Array(N));return lisser(s,W,H,courant(s,W,H,1.6*u),2*u+.6,5,1)}
+  const{courant,lisser,trancher}=outils,N=W*H;let s=lisser(c,W,H,courant(c,W,H,u),1.9*u+.6,6,1);
+  s=trancher(s,W,H,Math.max(1,.8*u),Math.round(2+1.5*u),new Float32Array(N));return lisser(s,W,H,courant(s,W,H,1.2*u),1.6*u+.6,5,1)}
 // l'image moins son flou, relue le long du trait ; force : épaisseur ; quantite 0-10
 function encrer(s,W,H,u,force,quantite,outils){
   const{courant,flou,dog}=outils,N=W*H,fl=courant(s,W,H,1.8*u),ep=(.62+force*.13)*u,fin=dog(s[0],W,H,fl,ep,ep*7),gros=dog(flou(s[0],W,H,2.2*u),W,H,courant(s,W,H,5*u),ep*2.4,ep*9);

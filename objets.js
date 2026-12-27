@@ -15,7 +15,10 @@ function contourner(c,carte,W,H,g,flou,foison){
   const N=W*H,id=ranger(carte,W,H,g,flou),e=new Float32Array(N),D=Math.max(2,Math.round(5*g)),s=c.map(v=>flou(v,W,H,2.5*g)),force=new Map(),cle=(p,q)=>Math.min(id[p],id[q])*256+Math.max(id[p],id[q]);
   const voir=(p,q,o)=>{const u=p-o*D,v=q+o*D,d=Math.hypot(s[0][u]-s[0][v],1.6*(s[1][u]-s[1][v]),1.6*(s[2][u]-s[2][v]));let z=force.get(cle(p,q));if(!z)force.set(cle(p,q),z=[0,0,0]);z[0]+=d;z[1]++;z[2]+=foison?Math.min(foison[u],foison[v]):0};
   for(let y=D+1;y<H-D-2;y++)for(let x=D+1,p=y*W+D+1;x<W-D-2;x++,p++){if(id[p]!==id[p+1])voir(p,p+1,1);if(id[p]!==id[p+W])voir(p,p+W,W)}
-  for(let y=1;y<H-1;y++)for(let x=1,p=y*W+1;x<W-1;x++,p++)for(const q of[p+1,p+W]){if(id[p]===id[q])continue;const z=force.get(cle(p,q));if(!z)continue;const d=z[0]/z[1],f=z[2]/z[1];e[p]=Math.max(e[p],(foison?borne((.68-foison[p])/.15,0,1):1)*borne((d-6-14*f)/11,0,1)*borne((.55-f)/.2,0,1))}
+  // et sur place : le réseau dessine large, un contour ne se trace que là où la photo montre vraiment un bord
+  const v=new Float32Array(N),n=new Float32Array(N);for(let y=D+1;y<H-D-2;y++)for(let x=D+1,p=y*W+D+1;x<W-D-2;x++,p++)for(const o of[1,W])if(id[p]!==id[p+o]){const a=p-o*D,b=p+o+o*D;v[p]+=Math.hypot(s[0][a]-s[0][b],1.6*(s[1][a]-s[1][b]),1.6*(s[2][a]-s[2][b]));n[p]++}
+  const vm=flou(v,W,H,9*g),nm=flou(n,W,H,9*g),ici=p=>nm[p]>1e-5?borne((vm[p]/nm[p]-7.5)/5,0,1):0;
+  for(let y=1;y<H-1;y++)for(let x=1,p=y*W+1;x<W-1;x++,p++)for(const q of[p+1,p+W]){if(id[p]===id[q])continue;const z=force.get(cle(p,q));if(!z)continue;const d=z[0]/z[1],f=z[2]/z[1];e[p]=Math.max(e[p],ici(p)*(foison?borne((.68-foison[p])/.15,0,1):1)*borne((d-6-14*f)/11,0,1)*borne((.55-f)/.2,0,1))}
   return{id,trait:e}}
 return{contourner}
 })();
