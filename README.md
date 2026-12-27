@@ -17,6 +17,7 @@ moteur.js : le dessin « Encre et aplats » (couleurs, lissage, aplats, trait), 
 ciel.js : reperage du ciel et ciel d'affiche (degrade, nuages, oiseaux).
 mer.js : reperage de l'eau et mer d'affiche (aplats, vagues, ecume).
 plume.js : trait de plume (axe des traits, courbes lissees, epaisseur constante) ; niveau Dessinateur.
-touche.js : feuillages, mousses et lichens poses en touches de pinceau sur de grandes masses ; niveau Dessinateur.
+touche.js : feuillages decoupes en quatre tons, mousses et lichens reduits a de grandes masses ; niveau Dessinateur.
+foret.js : reperage du sous-bois et foret d'affiche (plans de brume, troncs, canopee).
 ort.js, wasm.js et model.js : moteur et modele de detection du sujet (u2netp, onnxruntime-web).
 dessin-rue/ : scripts du dessin de la rue de Plouescat (chemins locaux a adapter).

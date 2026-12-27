@@ -44,7 +44,7 @@
   <h2>Point de départ</h2>
   <div class="grille deux" id="niveaux"></div>
   <h2>Réglages fins</h2>
-  <div class="ligne"><button data-c="plume">Trait de plume</button><button data-c="touches">Feuillages au pinceau</button></div>
+  <div class="ligne"><button data-c="plume">Trait de plume</button><button data-c="touches">Feuillages découpés</button><button data-c="foret">Forêt dessinée</button></div>
   <label>Garder l'essentiel<input type="range" data-c="tri" min="0" max="10"></label>
   <label>Détails de la photo<input type="range" data-c="detail" min="0" max="10"></label>
   <label>Simplifier les formes<input type="range" data-c="simple" min="1" max="10" step=".5"></label>
@@ -77,6 +77,7 @@
   <div class="ligne"><button data-c="oiseaux">Oiseaux</button><button id="autresnuages">Autres nuages</button></div>
   <h2>Mer</h2>
   <div class="ligne"><button data-c="mer">Mer dessinée</button></div>
+  <div class="ligne"><span>Feuillage de la forêt</span><input type="color" data-c="bois" aria-label="Feuillage de la forêt"><button data-auto="bois">Automatique</button></div>
   <p class="note">Remplace l'eau de la photo par des aplats, des vagues et de l'écume. Si l'eau n'est pas reconnue, peignez-la avec Mer dans Retouche.</p>
   <h2>Fond derrière le sujet</h2>
   <label>Fond<select data-c="bg" id="bg"><option value="photo">Celui de la photo</option><option value="uni">Couleur unie</option><option value="degrade">Dégradé</option><option value="rayons">Rayons rétro</option><option value="affiche">Ciel, soleil et nuages</option><option value="vagues">Vagues</option><option value="pois">Pois</option><option value="rayures">Rayures</option><option value="image">Une autre image</option></select></label>
@@ -161,6 +162,7 @@
 <script src="mer.js"></script>
 <script src="plume.js"></script>
 <script src="touche.js"></script>
+<script src="foret.js"></script>
 <script src="rendu.js"></script>
 <script src="biblio.js"></script>
 <script src="sujet.js"></script>

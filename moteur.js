@@ -214,9 +214,9 @@ function plumer(brut,lisse,z,W,H,o,u,garde,sub,carte,g,photo){
   return Plume.tracer(e,W,H,{poids,garde,tri:o.tri,u,mini:(32-o.precis*2)*u,ecart:7*u,lisse:1.4*u,bas:.35,haut:.8})}
 
 function enMasses(c,W,H,t){ // de grandes formes n'ont pas besoin de la pleine taille : on les cherche à celle de l'aperçu, puis on agrandit
-  const k=Math.max(1,t),w=Math.ceil(W/k),h=Math.ceil(H/k),n=w*h,s=t/k,m=c.map(v=>{const f=flou(v,W,H,2.5*t);if(k===1)return f;const o=new Float32Array(n);
+  const k=Math.max(1,t),w=Math.ceil(W/k),h=Math.ceil(H/k),n=w*h,s=t/k,m=c.map(v=>{const f=flou(v,W,H,2*t);if(k===1)return f;const o=new Float32Array(n);
     for(let y=0;y<h;y++)for(let x=0;x<w;x++)o[y*w+x]=f[Math.min(H-1,(y+.5)*k|0)*W+Math.min(W-1,(x+.5)*k|0)];return o});
-  let g=lisser(m,w,h,courant(m,w,h,6*s),Math.min(31,11*s),13,2);g=trancher(g,w,h,3*s,Math.round(8*s),new Float32Array(n));if(k===1)return g;
+  let g=lisser(m,w,h,courant(m,w,h,6*s),Math.min(31,8*s),13,2);g=trancher(g,w,h,2.4*s,Math.round(9*s),new Float32Array(n));if(k===1)return g;
   return g.map(v=>{const o=new Float32Array(W*H);for(let y=0;y<H;y++){const b=borne((y+.5)/k-.5,0,h-1),j=Math.min(h-2,b|0),e=b-j;for(let x=0;x<W;x++){const a=borne((x+.5)/k-.5,0,w-1),i=Math.min(w-2,a|0),d=a-i,p=j*w+i;
     o[y*W+x]=(v[p]*(1-d)+v[p+1]*d)*(1-e)+(v[p+w]*(1-d)+v[p+w+1]*d)*e}}return o})}
 
@@ -235,13 +235,13 @@ function dessiner(rgb,W,H,sub,o){
   lisse=trancher(lisse,W,H,(1+o.simple*.35)*u,Math.round((3+o.simple*1.4)*u),net);
   lisse=lisser(lisse,W,H,courant(lisse,W,H,2*u),3+o.simple*.5*u,4+o.simple,1);
   // feuillages et mousses : des touches de pinceau, sauf là où l'on a demandé de garder la photo au plus près
-  const carte=o.plume&&o.touches?Touche.reperer(brut,W,H,t0,flou):null;if(carte&&o.voulu)for(let p=0;p<N;p++)if(o.voulu[p]===1)carte[p]=0;
+  const carte=o.plume&&o.touches?Touche.reperer(brut,W,H,t0,flou,o.ajout||0):null;if(carte&&o.voulu)for(let p=0;p<N;p++)if(o.voulu[p]===1)carte[p]=0;
   const garde=o.plume&&o.tri?importance(brut,sub,o.voulu,W,H,u):null;let touches=null,encre=brut;
   if(carte&&carte.some(v=>v>.5)){ // dessous, de grandes masses franches ; dessus, les touches
     const g=enMasses(brut,W,H,t0);
-    touches=Touche.poser(brut,g,W,H,t0,carte,garde,o.tri,flou);
     encre=brut.map((v,i)=>v.map((x,p)=>x+(g[i][p]-x)*carte[p])); // l'encre suit le bord des masses, plus le grain de la mousse
-    for(let i=0;i<3;i++)for(let p=0;p<N;p++)lisse[i][p]+=(g[i][p]-lisse[i][p])*carte[p]}
+    for(let i=0;i<3;i++)for(let p=0;p<N;p++)lisse[i][p]+=(g[i][p]-lisse[i][p])*carte[p];
+    touches=Touche.decouper(brut,lisse,W,H,t0,carte,flou)}
   const pal=palette(lisse,N,sub,o.teintes),k=pal.length;
   let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);

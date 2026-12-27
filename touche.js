@@ -1,7 +1,7 @@
-/* Touches : feuillages, mousses, herbes, lichens. Suivre chaque bord y donne du bruit, et recopier la photo un effet de filtre.
-   Un illustrateur pose des masses, puis des touches de pinceau là où la lumière accroche. Indépendant de la page.
+/* Matière : feuillages, mousses, herbes, lichens. Suivre chaque bord y donne du bruit, et recopier la photo un effet de filtre.
+   Un illustrateur pose de grandes masses, puis découpe les feuilles au bord des tons. Indépendant de la page.
      1. reperer()    où l'image n'est que matière foisonnante (carte 0-1)
-     2. poser()      liste de touches : place, sens, taille, couleur
+     2. decouper()   feuillage en quatre tons, et feuilles à poser sur leurs bords
      3. peindre()    touches -> calque, à n'importe quelle taille                          */
 const Touche=(()=>{
 const borne=(v,a,b)=>v<a?a:v>b?b:v;
@@ -13,16 +13,18 @@ function sens(L,W,H,r,flou){
   for(let p=0;p<N;p++){angle[p]=.5*Math.atan2(2*f[p],e[p]-g[p])+Math.PI/2;accord[p]=Math.min(1,Math.hypot(e[p]-g[p],2*f[p])/(Math.abs(e[p]+g[p])+.05))}
   return{angle,accord}}
 // la couleur départage une haie d'un toit d'ardoise ; en pleine nature, tout ce qui foisonne compte (lichen, roche moussue)
-function reperer([L,A,B],W,H,g,flou){
+function reperer([L,A,B],W,H,g,flou,ajout=0){
   const N=W*H,l=flou(L,W,H,4*g),e=new Float32Array(N),a=new Float32Array(N),{accord}=sens(flou(L,W,H,g,1),W,H,5*g,flou);
   for(let p=0;p<N;p++){e[p]=Math.min(14,Math.abs(L[p]-l[p]));a[p]=e[p]*accord[p]}
   const d=flou(e,W,H,20*g),c=flou(a,W,H,20*g),m=new Float32Array(N);
   for(let p=0;p<N;p++)m[p]=borne((d[p]-2)/1.6,0,1)*borne((.62-c[p]/(d[p]+.01))/.14,0,1);
   const va=flou(A,W,H,12*g),vb=flou(B,W,H,12*g),vert=new Float32Array(N);let n=0;
   for(let p=0;p<N;p++){const c=Math.hypot(va[p],vb[p]),h=Math.atan2(vb[p],va[p])*180/Math.PI,k=borne((h-88)/14,0,1)*borne((165-h)/12,0,1);
-    vert[p]=Math.max(k*borne((c-3)/2,0,1),borne((h-52)/8,0,1)*borne((100-h)/8,0,1)*borne((c-9)/3,0,1));n+=vert[p]*m[p]}
-  const nature=borne((n/N-.3)/.2,0,1);for(let p=0;p<N;p++)m[p]*=Math.max(nature,vert[p]);
-  const f=flou(m,W,H,7*g);for(let p=0;p<N;p++)f[p]=borne(f[p]*2-.5,0,1);f.feuille=flou(vert,W,H,4*g);f.nature=nature;return f}
+    vert[p]=Math.max(k*borne((c-3)/2,0,1),borne((h-52)/8,0,1)*borne((100-h)/8,0,1)*borne((c-9)/3,0,1));if(p>=ajout*W)n+=vert[p]*m[p]}
+  const nature=borne((n/(N-ajout*W)-.22)/.15,0,1);for(let p=0;p<N;p++)m[p]*=Math.max(nature,vert[p]);
+  const f=flou(m,W,H,7*g);for(let p=0;p<N;p++)f[p]=borne(f[p]*2-.5,0,1);
+  const fa=flou(A,W,H,4*g),fb=flou(B,W,H,4*g),v=new Float32Array(N);for(let p=0;p<N;p++){const h=Math.atan2(fb[p],fa[p])*180/Math.PI,c=Math.hypot(fa[p],fb[p]);v[p]=f[p]*(h>0&&h<170?borne((h-113)/6,0,1)*borne((c-2.5)/2,0,1):0)}
+  f.feuille=flou(v,W,H,4*g);f.nature=nature;return f}
 // un bord ne mérite un trait dans la matière que s'il sépare deux masses : on le cherche sur une image très adoucie
 function masses(c,W,H,g,flou){
   const N=W*H,o=new Float32Array(N),D=Math.max(2,Math.round(6*g)),s=c.map(v=>flou(v,W,H,5*g));
@@ -32,23 +34,22 @@ function masses(c,W,H,g,flou){
 function branches(L,W,H,g,carte,flou,noter){
   const N=W*H,a=flou(L,W,H,1.6*g),b=flou(L,W,H,9*g),{accord}=sens(a,W,H,7*g,flou);
   for(let p=0;p<N;p++){if(carte[p]<.3)continue;const v=borne((b[p]-a[p]-7)/6,0,1)*borne((accord[p]-.6)/.15,0,1);if(v>.2)noter(p,v)}}
-// carte : matière ; garde (0-1) : importance ; tri (0-10) : sobriété. Tailles liées à l'image : aperçu et fichier final montrent les mêmes touches
-function poser(c,fond,W,H,g,carte,garde,tri,flou){
-  const[L,A,B]=c,out=[],alea=(x,y)=>{const v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v)};
-  for(const[t,part]of[[15,1],[9.5,.85],[6,.6]]){const s=t*g,a=flou(L,W,H,s*.25),b=flou(L,W,H,s*1.2),ca=flou(A,W,H,s*.3),cb=flou(B,W,H,s*.3),{angle,accord}=sens(a,W,H,s*.8,flou),pas=s*1.05;
-    for(let j=0;j*pas<H;j++)for(let i=0;i*pas<W;i++){ // dans chaque case, le point le plus clair et le plus sombre de la photo
-      const x0=Math.round(i*pas),y0=Math.round(j*pas),x1=Math.min(W,Math.round((i+1)*pas)),y1=Math.min(H,Math.round((j+1)*pas)),m=Math.min(H-1,(y0+y1)>>1)*W+Math.min(W-1,(x0+x1)>>1);if(carte[m]<.5)continue;
-      let h=-1,hv=0,n=-1,nv=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const p=y*W+x,d=a[p]-b[p];if(d>hv){hv=d;h=p}if(d<nv){nv=d;n=p}}
-      const f=carte.feuille[m]>.45,seuil=(2.6+tri*.3*(1-(garde?garde[m]:1)))/part*(f?1:1.5);
-      for(const[p,v,ombre]of[[n,-nv,1],[h,hv,0]]){if(p<0||v<seuil*(ombre?1.5:1)||carte[p]<.5)continue;
-        // la couleur est celle de la masse, montée ou descendue d'un ou deux tons : quelques teintes qui se répètent, comme au pot de gouache
-        const x=p%W,y=p/W|0,k=accord[p],e=a[p]-fond[0][p],ton=ombre?-Math.min(2,Math.round(-e/8)):Math.min(3,Math.round(e/8));if(!ton)continue;
-        const q=f?1:.72,l=s*q*(1.05+.8*k);
-        out.push({x,y,a:angle[p]+(alea(x,y)-.5)*(1.3-k),l:l*(ombre?.9:1),e:s*q*(.56-.26*k),t,ombre,c:[Math.round(fond[0][p]/5)*5+ton*8,ca[p],cb[p]]})}}}
-  return out.sort((a,b)=>b.ombre-a.ombre||a.c[0]-b.c[0])}
+// feuillage découpé : quatre verts francs, du creux à la lumière, et des feuilles qui dépassent à chaque changement de ton.
+// remplace dans lisse les couleurs du feuillage ; renvoie les feuilles à poser
+function decouper(c,lisse,W,H,g,carte,flou){
+  const N=W*H,F=carte.feuille,l=flou(c[0],W,H,4.5*g),v=[],niv=new Int8Array(N).fill(-1),s=[0,1,2,3].map(()=>[0,0,0,0]),alea=(x,y)=>{const v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v)};
+  for(let p=0;p<N;p+=13)if(F[p]>.5)v.push(l[p]);if(v.length<N/13*.002)return[];v.sort((a,b)=>a-b);const q=[.22,.52,.8].map(f=>v[v.length*f|0]);
+  for(let p=0;p<N;p++)if(F[p]>.5){const k=niv[p]=l[p]<q[0]?0:l[p]<q[1]?1:l[p]<q[2]?2:3,m=s[k];for(let i=0;i<3;i++)m[i]+=c[i][p];m[3]++}
+  const ton=s.map(m=>m.slice(0,3).map(q=>q/(m[3]||1))),mL=(ton[1][0]+ton[2][0])/2;ton.forEach((t,k)=>{t[0]=mL+(k-1.5)*Math.max(9,(ton[3][0]-ton[0][0])/3)});
+  for(let p=0;p<N;p++)if(niv[p]>=0)for(let i=0;i<3;i++)lisse[i][p]=ton[niv[p]][i];
+  const out=[],pas=6.5*g,D=5*g;for(let j=1;j*pas<H-D;j++)for(let i=1;i*pas<W-D;i++){const x=Math.round((i+alea(i,j)*.7)*pas),y=Math.round((j+alea(j,i)*.7)*pas),p=y*W+x,k=niv[p];if(k<0||x>=W-D||y>=H-D)continue;
+    let ox=0,oy=0;for(let a=0;a<8;a++){const u=Math.cos(a*Math.PI/4),w=Math.sin(a*Math.PI/4),n=niv[Math.round(y+w*D)*W+Math.round(x+u*D)];if(n<k){ox+=u;oy+=w}}
+    if(!ox&&!oy){if(k<3&&k>0&&alea(x,y)<.06)out.push({x,y,a:alea(y,x)*3.1,l:13*g,e:5.5*g,k:k+.5,c:ton[k+1]});continue}
+    const a=Math.atan2(oy,ox)+(alea(x+1,y)-.5)*1.5,L=(13+7*alea(x,y+1))*g;out.push({x:x+Math.cos(a)*L*.3,y:y+Math.sin(a)*L*.3,a,l:L,e:L*.42,k,c:ton[k]})}
+  return out.sort((a,b)=>a.k-b.k)}
 // feuille : une amande posée d'un geste, une couleur franche, sans dégradé
 function peindre(x,liste,rgb){
   for(const q of liste){const v=rgb(...q.c),u=Math.cos(q.a),w=Math.sin(q.a),l=q.l/2,e=q.e;
     x.fillStyle=`rgb(${v.map(Math.round)})`;x.beginPath();x.moveTo(q.x-u*l,q.y-w*l);x.quadraticCurveTo(q.x-w*e,q.y+u*e,q.x+u*l,q.y+w*l);x.quadraticCurveTo(q.x+w*e,q.y-u*e,q.x-u*l,q.y-w*l);x.fill()}}
-return{reperer,masses,branches,poser,peindre}
+return{reperer,masses,branches,decouper,peindre}
 })();

@@ -115,5 +115,5 @@ function peindre(x,w,h,horizon,o){
     x.shadowColor='transparent';x.globalAlpha=1;x.filter='none'}
   if(o.oiseaux){x.fillStyle='#33343c';const X=w*(.3+r()*.4),Y=horizon*(.62+r()*.08);for(let i=0;i<8;i++){const a=i*2.4,d=u*(.03+.012*i);oiseau(x,X+Math.cos(a)*d*1.3,Y+Math.sin(a)*d*.8,u*(.0006+r()*.0007),(r()-.5)*.7)}}
 }
-return{reperer,peindre,CIELS}
+return{reperer,peindre,oiseau,CIELS}
 })();
