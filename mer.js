@@ -36,6 +36,29 @@ function reperer(rgb,W,H,ciel){
     const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]);out[p]=k[2]<-1.5||k[1]<-3.5&&k[2]<1.5||eau[q]&&k[2]<3.5&&k[0]<Le+8?1:0}
   const lis=Moteur.flou(Float32Array.from(out),W,H,2.4*Math.max(W,H)/1400);for(let p=0;p<N;p++)out[p]=lis[p]>.45&&!ciel[p]?1:0;
   return garderObjets(rgb,W,H,out)}
+// à contre-jour, le ciel et l'eau complets : bancs de nuages sombres jusqu'à la terre, trouées dans les arbres, eau jusqu'à la rive
+function soir(rgb,W,H,c,refl){
+  const N=W*H,g=Math.max(W,H)/1400,ciel=Uint8Array.from(c.masque),K=[0,1,2].map(()=>new Float32Array(N));for(let p=0;p<N;p++){const k=Moteur.versOk(rgb[p*4],rgb[p*4+1],rgb[p*4+2]);K[0][p]=k[0];K[1][p]=k[1];K[2][p]=k[2]}
+  const l=Moteur.flou(K[0],W,H,1,1),a=Moteur.flou(K[1],W,H,2*g,1);let haut=H;for(let p=0;p<N;p++)if(refl[p]){haut=p/W|0;break}
+  let sc=0,nc=0;const v=[];for(let p=0;p<haut*W;p+=7)if(ciel[p]){sc+=l[p];nc++}else v.push(l[p]);v.sort((x,y)=>x-y);const seuil=(sc/(nc||1)+(v[v.length*.3|0]||0))/2,t=[];
+  for(let p=W;p<haut*W;p++)if(ciel[p]&&!(ciel[p-1]&&ciel[p+1]&&ciel[p+W]&&ciel[p-W]))t.push(p);
+  while(t.length){const p=t.pop(),x=p%W;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<haut*W&&!ciel[q]&&l[q]>seuil&&Math.abs(l[q]-l[p])<3){ciel[q]=1;t.push(q)}}
+  // entre les branches, la lueur du couchant : de petites taches de la couleur du ciel voisin
+  const pres=Moteur.flou(Float32Array.from(ciel),W,H,26*g,2),proche=K.map(v=>Moteur.flou(v.map((x,p)=>ciel[p]?x:0),W,H,26*g,2)),cand=new Uint8Array(N),vu=new Uint8Array(N);
+  for(let p=0;p<haut*W;p++)if(!ciel[p]&&pres[p]>.03&&l[p]>seuil-12&&Math.abs(l[p]-proche[0][p]/pres[p])<26&&Math.hypot(K[1][p]-proche[1][p]/pres[p],K[2][p]-proche[2][p]/pres[p])<7)cand[p]=1;
+  for(let s=0;s<haut*W;s++){if(!cand[s]||vu[s])continue;const f=[s];vu[s]=1;for(let i=0;i<f.length;i++){const p=f[i],x=p%W;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&cand[q]&&!vu[q]){vu[q]=1;f.push(q)}}if(f.length<900*g*g)for(const p of f)ciel[p]=1}
+  // une ligne claire entre l'eau et la rive, rose comme l'eau, est de l'eau
+  const eau=calmer(rgb,W,H,refl);for(let p=Math.max(0,haut-14*g|0)*W;p<N;p++)if(!eau[p]&&!ciel[p]&&l[p]>38&&K[1][p]>1.2&&a[p]>1)eau[p]=1;
+  const fe=Moteur.flou(Float32Array.from(eau),W,H,1.6*g),fc=Moteur.flou(Float32Array.from(ciel),W,H,1.2*g,1);for(let p=0;p<N;p++){ciel[p]=fc[p]>.5?1:0;eau[p]=fe[p]>.5&&!ciel[p]?1:0}
+  return{ciel,eau}}
+// l'eau du soir pour la mer dessinée : on rebouche les rides et les algues, on garde ce qui se dresse ou tient à la rive
+function calmer(rgb,W,H,eau){
+  const N=W*H,g=Math.max(W,H)/1400,vu=new Uint8Array(N),l=new Float32Array(N),e=new Float32Array(N);for(let p=0;p<N;p++){if(eau[p]){e[p]=1;l[p]=Moteur.versOk(rgb[p*4],rgb[p*4+1],rgb[p*4+2])[0]}}
+  let haut=H;for(let p=0;p<N;p++)if(eau[p]){haut=p/W|0;break}const o=Uint8Array.from(eau);
+  for(let s=haut*W;s<N;s++){if(eau[s]||vu[s])continue;const t=[s];vu[s]=1;let y0=H,y1=0,x0=W,x1=0;for(let i=0;i<t.length;i++){const p=t[i],x=p%W,y=p/W|0;if(y<y0)y0=y;if(y>y1)y1=y;if(x<x0)x0=x;if(x>x1)x1=x;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=haut*W&&q<N&&!eau[q]&&!vu[q]){vu[q]=1;t.push(q)}}
+    // loin du rivage, une tache est une ride ; près de lui, c'est un bateau ou une bouée
+    if(y0>haut+(H-haut)*.3&&t.length<N*.02||t.length<30*g*g)for(const p of t)o[p]=1}
+  return o}
 // un nageur, un paddle, une bouée : petit, mais il tranche sur l'eau qui l'entoure. Il reste, avec un peu d'eau autour
 function garderObjets(rgb,W,H,eau){
   const N=W*H,g=Math.max(W,H)/1400,c=[0,1,2].map(()=>new Float32Array(N)),e=new Float32Array(N);for(let p=0;p<N;p++){const k=Moteur.versOk(rgb[p*4],rgb[p*4+1],rgb[p*4+2]);if(eau[p]){e[p]=1;for(let i=0;i<3;i++)c[i][p]=k[i]}}
@@ -87,9 +110,9 @@ function peindre(x,W,H,horizon,o){
   const m=Math.min(1,D/(H*.45))*.6+.4;
   lot(Math.round(26*m),(y,i)=>{const e=ech(y),l=W*(.16+.34*r())*(.45+e*.75);x.fillStyle=i%3?c.fonce:c.clair;tache(x,W*r(),y,l,g*(4+22*e*(.5+r()*.6)),r);x.fill()});
   lot(Math.round(34*m),y=>{const e=ech(y);x.fillStyle=c.clair;tache(x,W*r(),y,W*(.04+.12*r())*(.4+e),g*(1+4.5*e),r);x.fill()});
-  const vagues=[];if(D>H*.12)vagues.push(horizon+D*.46);if(D>H*.16)vagues.push(horizon+D*.8);
+  const vagues=[];if(!o.calme&&D>H*.12)vagues.push(horizon+D*.46);if(!o.calme&&D>H*.16)vagues.push(horizon+D*.8);
   lot(Math.round(30*m),y=>{if(vagues.some(v=>Math.abs(y-v)<g*42))return;const e=ech(y);x.fillStyle=c.ecume;tache(x,W*r(),y,W*(.025+.1*r())*(.4+e),g*(.9+4*e),r);x.fill();if(e>.35){x.strokeStyle=c.encre;x.lineWidth=g*1.1;x.stroke()}});
   x.strokeStyle=c.encre;x.lineCap='round';lot(Math.round(46*m),y=>{const e=ech(y);if(e<.3)return;const X=W*r(),l=W*(.015+.05*r())*(.5+e);x.lineWidth=g*(.7+.7*e);x.beginPath();x.moveTo(X-l,y);x.bezierCurveTo(X-l*.3,y-g*7*e*(r()-.3),X+l*.3,y+g*7*e*(r()-.3),X+l,y);x.stroke()});
   for(const v of vagues)vague(x,W,v,g*(.55+.6*(v-horizon)/D),c,r)}
-return{reperer,reflet,peindre}
+return{reperer,reflet,soir,peindre}
 })();

@@ -19,6 +19,8 @@ mer.js : reperage de l'eau et mer d'affiche (aplats, vagues, ecume).
 plume.js : trait de plume (axe des traits, courbes lissees, epaisseur constante) ; niveau Dessinateur.
 touche.js : feuillages decoupes en quatre tons, mousses et lichens reduits a de grandes masses ; niveau Dessinateur.
 gravure.js : encre riche, tout le detail de la photo en petites formes nettes ; niveau Grand detail.
+ombres (atelier.js) : eclaire la terre restee dans le noir, sans toucher au ciel ni a l'eau ; niveau Affiche dessinee.
+mer.js, soir() : au couchant, complete le ciel et l'eau jusqu'a la rive avant de les redessiner.
 objets.js : trait franc autour de chaque objet repere.
 reperage.js, objets-regard.js et objets-contour.js : reperage des objets. Reseau MobileSAM (licence Apache 2.0), poids recuperes dans le paquet npm liyu_sam 1.0.0 (licence MIT) puis mis en demi-precision ; charges seulement au premier besoin.
 ort.js, wasm.js et model.js : moteur et modele de detection du sujet (u2netp, onnxruntime-web).

@@ -7,21 +7,22 @@ const attendre=ms=>new Promise(r=>setTimeout(r,ms)),nouvelId=()=>Date.now().toSt
 
 /* ---------- état ---------- */
 const NIVEAUX={
- 'Grand détail':{detail:9,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:false,riche:true,objets:true},
- 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:true,riche:false,objets:false},
- 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false},
- 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false},
- 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false},
- 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false,tri:0,touches:false,riche:false,objets:false},
- 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false}
+ 'Grand détail':{detail:9,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:false,riche:true,objets:true,ombres:false},
+ 'Affiche dessinée':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:false,riche:false,objets:false,ombres:true},
+ 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:true,riche:false,objets:false,ombres:false},
+ 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false},
+ 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false},
+ 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false},
+ 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false},
+ 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false}
 };
 const DEFAUT={...NIVEAUX['Grand détail'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,
   bg:'photo',bg1:'#8cc4cd',bg2:'#f2e9c3',format:'3000x4000',formatChoisi:false,zoom:100,panx:0,pany:0,prolonger:true,frame:'0',fw:4,fc:'#2f6f73',derriere:false,items:[],recolors:[]};
 // ce qu'une nouvelle photo reprend de la précédente
-const HABITUDES=['plume','tri','touches','riche','objets','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','prolonger','frame','fw','fc','derriere'];
+const HABITUDES=['plume','tri','touches','riche','objets','ombres','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','prolonger','frame','fw','fc','derriere'];
 const garderCles=(o,cles)=>structuredClone(Object.fromEntries(cles.filter(k=>k in o).map(k=>[k,o[k]])));
 const habitudes=()=>{try{const h=JSON.parse(localStorage.getItem('studio-habitudes'))||{};return'riche'in h?h:{...h,...NIVEAUX['Grand détail']}}catch{return{}}};
-const ancien=x=>({plume:false,tri:0,touches:false,riche:false,objets:false,...x}); // un travail d'avant le trait de plume garde son aspect
+const ancien=x=>({plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false,...x}); // un travail d'avant le trait de plume garde son aspect
 const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.ambiance])o.ambiance='Glaz';return o};
 
 let e=completer(habitudes()),fiche=null,photo=null,centre=[.5,.5],W=1050,H=1400;
@@ -70,7 +71,7 @@ function poste(recevoir){ // un Web Worker, ou la page elle-même si le navigate
       setTimeout(()=>{if(!pret&&!mort){file=file.map(f=>f[0]||f);basculer()}},8000)}catch{basculer()}
   return{envoyer(m,t){if(pret)w.postMessage(m,t);else file.push(sansWorker?m:[m,t])},tuer(){mort=true;w?.terminate()}}}
 
-const DESSIN=['plume','tri','touches','riche','objets','detail','simple','teintes','trait','finesse'];
+const DESSIN=['plume','tri','touches','riche','objets','ombres','detail','simple','teintes','trait','finesse'];
 function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,mer:e.mer,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
   recolors:e.recolors.map(r=>({x:(P.x+r.u*P.w)/W,y:(P.y+r.v*P.h)/H,color:r.color,all:r.all}))}}
 const cadrageCle=P=>[fiche.id,W,H,P.x,P.y,P.w,P.haut].join();
