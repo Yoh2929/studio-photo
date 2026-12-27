@@ -23,7 +23,7 @@ const versRgb=(L,a,b)=>{L/=100;a/=100;b/=100;
 const vif=(L,a,b)=>{const k=1+.6*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
 
 // un gris reste gris (pas de taches rosées ou verdâtres sur la pierre), une vraie couleur est réveillée
-const calme=(L,a,b)=>{const g=borne((Math.hypot(a,b)-1.5)/5,0,1),k=.45+.55*g+.6*g*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
+const calme=(L,a,b)=>{const g=borne((Math.hypot(a,b)-1.2)/3.4,0,1),k=.45+.55*g+.6*g*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
 
 /* ---------- flou ---------- */
 function flou(a,W,H,r,n=2){ // flou moyen, n passages
@@ -104,29 +104,29 @@ function arrondir(z,W,H,k,r){ // vote local : bords souples, comme coupés aux c
   const N=W*H,o=new Uint8Array(N),best=new Float32Array(N).fill(-1);
   for(let c=0;c<k;c++){const m=new Float32Array(N);let n=0;for(let p=0;p<N;p++)if(z[p]===c){m[p]=1;n++}if(!n)continue;const b=flou(m,W,H,r);for(let p=0;p<N;p++)if(b[p]>best[p]){best[p]=b[p];o[p]=c}}
   return o}
-function miettes(z,W,H,pal,aire){ // rattache chaque petite tache à la voisine la plus proche en teinte
+function miettes(z,W,H,pal,aire,garde=null,tri=0){ // rattache chaque petite tache à la voisine la plus proche en teinte
   const N=W*H,vu=new Uint8Array(N),pile=new Int32Array(N);
   for(let s=0;s<N;s++){if(vu[s])continue;const l=z[s];let n=1,i=0;pile[0]=s;vu[s]=1;const bord=new Map();
     while(i<n){const p=pile[i++],x=p%W;for(let j=0;j<4;j++){const q=j===0?(x?p-1:-1):j===1?(x<W-1?p+1:-1):j===2?p-W:p+W;if(q<0||q>=N)continue;
         if(z[q]===l){if(!vu[q]){vu[q]=1;pile[n++]=q}}else if(n<aire)bord.set(z[q],(bord.get(z[q])||0)+1)}}
-    if(n>=aire||!bord.size)continue;
+    if(!bord.size)continue;if(garde){let g=0;for(let j=0;j<n;j++)g+=garde[pile[j]];if(n>=aire/9*(1+tri*.8*(1-g/n)))continue}else if(n>=aire)continue;
     let b=-1,bs=-1;for(const[m,c]of bord){const d=Math.hypot(pal[m][0]-pal[l][0],pal[m][1]-pal[l][1],pal[m][2]-pal[l][2]),v=c/(6+d);if(v>bs){bs=v;b=m}}
     // une petite tache très contrastée (œil, fenêtre) mérite de rester
     const d=Math.hypot(pal[b][0]-pal[l][0],pal[b][1]-pal[l][1],pal[b][2]-pal[l][2]);if(d>32&&n>aire*.3)continue;
     for(let j=0;j<n;j++)z[pile[j]]=b}
   return z}
 
-function fusionner(z,c,W,H,pal,force,ecart){ // réunit les aplats voisins presque pareils que ne sépare aucun vrai bord : deux ou trois tons par objet
+function fusionner(z,c,W,H,pal,force,ecart,garde=null,tri=0){ // réunit les aplats voisins presque pareils que ne sépare aucun vrai bord : deux ou trois tons par objet
   const N=W*H,id=new Int32Array(N).fill(-1),pile=new Int32Array(N),reg=[];
-  for(let s=0;s<N;s++){if(id[s]>=0)continue;const k=reg.length,l=z[s];let n=1,i=0;pile[0]=s;id[s]=k;const m=[0,0,0];
-    while(i<n){const p=pile[i++],x=p%W;for(let q=0;q<3;q++)m[q]+=c[q][p];for(let j=0;j<4;j++){const q=j===0?(x?p-1:-1):j===1?(x<W-1?p+1:-1):j===2?p-W:p+W;if(q>=0&&q<N&&id[q]<0&&z[q]===l){id[q]=k;pile[n++]=q}}}
-    reg.push({n,m})}
+  for(let s=0;s<N;s++){if(id[s]>=0)continue;const k=reg.length,l=z[s];let n=1,i=0,g=0;pile[0]=s;id[s]=k;const m=[0,0,0];
+    while(i<n){const p=pile[i++],x=p%W;if(garde)g+=garde[p];for(let q=0;q<3;q++)m[q]+=c[q][p];for(let j=0;j<4;j++){const q=j===0?(x?p-1:-1):j===1?(x<W-1?p+1:-1):j===2?p-W:p+W;if(q>=0&&q<N&&id[q]<0&&z[q]===l){id[q]=k;pile[n++]=q}}}
+    reg.push({n,m,g:garde?1+tri*.14*(1-g/n):1})}
   const K=reg.length,bords=new Map();
   for(let p=0;p<N-W;p++)for(const q of[p%W<W-1?p+1:p,p+W]){const a=id[p],b=id[q];if(a===b)continue;const k=Math.min(a,b)*K+Math.max(a,b);let e=bords.get(k);if(!e)bords.set(k,e=[0,0]);e[0]+=force[p];e[1]++}
   const chef=Int32Array.from(reg,(_,i)=>i),tete=i=>{while(chef[i]!==i)i=chef[i]=chef[chef[i]];return i};
   const ecartDe=(a,b)=>{const u=reg[a],v=reg[b];return Math.hypot(u.m[0]/u.n-v.m[0]/v.n,1.3*(u.m[1]/u.n-v.m[1]/v.n),1.3*(u.m[2]/u.n-v.m[2]/v.n))};
   const liste=[...bords].map(([k,e])=>[Math.floor(k/K),k%K,e[0]/e[1]]).filter(e=>e[2]<2.6).map(e=>[...e,ecartDe(e[0],e[1])+e[2]*1.5]).sort((a,b)=>a[3]-b[3]);
-  for(const[a0,b0,f]of liste){let a=tete(a0),b=tete(b0);if(a===b||ecartDe(a,b)+f*1.5>ecart)continue;if(reg[a].n<reg[b].n)[a,b]=[b,a];chef[b]=a;reg[a].n+=reg[b].n;for(let q=0;q<3;q++)reg[a].m[q]+=reg[b].m[q]}
+  for(const[a0,b0,f]of liste){let a=tete(a0),b=tete(b0);if(a===b||ecartDe(a,b)+f*1.5>ecart*Math.min(reg[a].g,reg[b].g))continue;if(reg[a].n<reg[b].n)[a,b]=[b,a];chef[b]=a;reg[a].n+=reg[b].n;for(let q=0;q<3;q++)reg[a].m[q]+=reg[b].m[q]}
   const teinte=new Int16Array(K).fill(-1);
   for(let p=0;p<N;p++){const t=tete(id[p]);if(teinte[t]<0){const g=reg[t],l=g.m[0]/g.n,a=g.m[1]/g.n*PC,b=g.m[2]/g.n*PC;let bd=1e9;pal.forEach((q,i)=>{const d=(l-q[0])**2+(a-q[1])**2+(b-q[2])**2;if(d<bd){bd=d;teinte[t]=i}})}z[p]=teinte[t]}
   return z}
@@ -147,8 +147,8 @@ function encrer(L,W,H,fl,ep,quantite){
   return out}
 
 // contour des grandes formes : là où deux aplats se touchent sur un vrai bord, y compris entre deux couleurs de même clarté
-function contours([L,A,B],z,W,H,fl,ep,seuil){
-  const N=W*H,m=new Float32Array(N),e=Math.max(3,Math.round(ep*2));
+function contours([L,A,B],z,W,H,fl,ep,seuil,loin=0){
+  const N=W*H,m=new Float32Array(N),e=Math.max(3,Math.round(ep*2),Math.round(loin));
   for(let y=e;y<H-e;y++)for(let x=e,p=y*W+e;x<W-e;x++,p++){if(z[p]===z[p+1]&&z[p]===z[p+W])continue;
     const o=Math.round(-fl.ty[p]*e)+Math.round(fl.tx[p]*e)*W,a=p+o,b=p-o,d=Math.hypot(L[a]-L[b],1.6*(A[a]-A[b]),1.6*(B[a]-B[b]));
     m[p]=borne((d-seuil)/14,0,1)}
@@ -186,19 +186,39 @@ function lisible(L,clair,deja,precis,W,H,u){
   const N=W*H,e=new Float32Array(N),l=flou(L,W,H,2.5*u); // un arrière-plan flou n'a rien à lire : seul le net compte
   for(let p=0;p<N;p++)e[p]=Math.min(30,Math.abs(L[p]-clair[p]),2.2*Math.abs(L[p]-l[p]));const f=flou(e,W,H,3*u),d=new Float32Array(N),s=12.6-precis*.7;
   for(let p=0;p<N;p++)d[p]=borne((f[p]-s)/2.5,0,1);const g=flou(d,W,H,3*u);for(let p=0;p<N;p++)d[p]=Math.max(borne(g[p]*2-.3,0,1),deja?deja[p]:0);return d}
+// ce que l'œil regarde : le sujet, puis ce qui tranche avec son entourage. voulu : pinceaux « garder » (1) et « simplifier » (0), -1 ailleurs
+function importance([L,A,B],sub,voulu,W,H,u){
+  const N=W*H,g=new Float32Array(N),c=new Float32Array(N),R=70*u,l=flou(L,W,H,R),a=flou(A,W,H,R),b=flou(B,W,H,R);let part=0;
+  for(let p=0;p<N;p++){if(sub[p])part++;c[p]=Math.hypot(L[p]-l[p],2*(A[p]-a[p]),2*(B[p]-b[p]))}
+  const d=flou(c,W,H,14*u),tri=[];for(let p=0;p<N;p+=61)tri.push(d[p]);tri.sort((x,y)=>x-y);const h=tri[tri.length*.93|0]||1,s=flou(Float32Array.from(sub),W,H,10*u);
+  part/=N;const ps=part<.02||part>.92?0:.55; // sans sujet net, seuls les contrastes décident
+  for(let p=0;p<N;p++){const k=borne(d[p]/h,0,1);g[p]=borne(ps*s[p]+(1-ps)*k+.12,0,1);if(voulu&&voulu[p]>=0)g[p]=voulu[p]}
+  return flou(g,W,H,6*u)}
 // finesse : quantité de traits ; precis (0-10) : jusqu'où descendre dans la matière
-function plumer(brut,lisse,z,W,H,o,u){
+// le bord du sujet, même quand il se confond presque avec le fond ; rien là où l'image ne montre aucune différence
+function silhouette(c,sub,e,poids,W,H,u){
+  const N=W*H,f=flou(Float32Array.from(sub),W,H,5*u),[L,A,B]=c.map(v=>flou(v,W,H,3*u,1)),fort=new Float32Array(N),D=9*u,ok=new Uint8Array(N);
+  for(let p=0;p<N;p++)fort[p]=e[p]>.6?1:0;const deja=flou(fort,W,H,5*u,1);
+  for(let y=Math.ceil(D)+1;y<H-D-1;y++)for(let x=Math.ceil(D)+1;x<W-D-1;x++){const p=y*W+x;if((f[p]>.5)===(f[p+1]>.5)&&(f[p]>.5)===(f[p+W]>.5))continue;
+    const gx=f[p+2]-f[p-2],gy=f[p+2*W]-f[p-2*W],n=Math.hypot(gx,gy)||1,o=Math.round(gx/n*D)+Math.round(gy/n*D)*W,d=Math.hypot(L[p+o]-L[p-o],1.6*(A[p+o]-A[p-o]),1.6*(B[p+o]-B[p-o]));if(d>4.5&&deja[p]<.06)ok[p]=1}
+  for(let p=W;p<N-W;p++)if(ok[p])for(const q of[p,p+1,p+W]){e[q]=1;poids[q]=.75}}
+function plumer(brut,lisse,z,W,H,o,u,garde,sub){
   const N=W*H,fl=courant(brut,W,H,u),s=lisser(brut,W,H,fl,1.8*u,4,1),e=encrer(s[0],W,H,fl,.75*u,o.finesse);
-  const force=flou(fl.force,W,H,2*u),poids=new Float32Array(N),tri=[];for(let p=0;p<N;p+=61)if(force[p]>.6)tri.push(force[p]);tri.sort((a,b)=>a-b);
-  const f0=Math.min(3.4-o.precis*.2,(tri[tri.length*.6|0]||9)*(.9-o.precis*.04)); // une photo douce (brume, contre-jour) a droit à ses traits aussi
-  const b=contours(lisse,z,W,H,courant(lisse,W,H,2*u),.8*u,(14-o.precis*.5)*Math.min(1,.25+.75*f0/(3.4-o.precis*.2)));
-  for(let p=0;p<N;p++){e[p]=force[p]<f0?0:Math.max(e[p],b[p]);poids[p]=borne((force[p]-f0)/5,0,1)}
-  return Plume.tracer(e,W,H,{poids,mini:(32-o.precis*2)*u,ecart:7*u,lisse:1.4*u,bas:.35,haut:.8})}
+  const petite=o.petite,force=flou(fl.force,W,H,2*u),poids=new Float32Array(N),tri=[];for(let p=0;p<N;p+=61)if(force[p]>.6)tri.push(force[p]);tri.sort((a,b)=>a-b);
+  const f0=Math.max(1,Math.min(3.4-o.precis*.2,(tri[tri.length*.6|0]||9)*(.9-o.precis*.04))); // une photo douce (brume, contre-jour) a droit à ses traits aussi
+  const b=contours(lisse,z,W,H,courant(lisse,W,H,2*u),.8*u,(14-o.precis*.5)*Math.min(1,.25+.75*f0/(3.4-o.precis*.2)),petite?Math.min(9,o.loupe*1.4):0);
+  for(let p=0;p<N;p++){e[p]=force[p]<f0?(petite?b[p]:0):Math.max(e[p],b[p]);poids[p]=borne((force[p]-f0)/(5*f0/(3.4-o.precis*.2)),petite&&b[p]>.6?.5:0,1)}
+  if(garde)silhouette(brut,sub,e,poids,W,H,u);
+  return Plume.tracer(e,W,H,{poids,garde,tri:o.tri,u,mini:(32-o.precis*2)*u,ecart:7*u,lisse:1.4*u,bas:.35,haut:.8})}
 
 // o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité), detail (null ou carte 0-1 : part du dessin fidèle en chaque point)
 function dessiner(rgb,W,H,sub,o){
   // à la plume, un fichier deux fois plus grand montre des détails plus fins au lieu des mêmes en plus gros
-  const N=W*H,t0=Math.max(W,H)/1400,u=o.plume&&t0>1?t0**.35:t0,brut=teintes(rgb,W,H);
+  const N=W*H,t0=Math.max(W,H)/1400,u=o.plume&&t0>1?Math.max(t0**.35,Math.min(t0,(o.loupe||1)*.8)):t0; // ... tant que la photo a vraiment ces détails
+  let brut=teintes(rgb,W,H);
+  // photo trop petite, donc agrandie : ses bords étalés sont resserrés avant de dessiner
+  o.petite=o.plume&&o.loupe/Math.max(1,t0)>1.6;
+  if(o.petite){const k=Math.min(12,o.loupe);brut=trancher(brut,W,H,Math.max(1,k*.45),Math.round(k*1.6),new Float32Array(N))}
   const doux=brut.map(a=>flou(a,W,H,1,1)),fl=courant(doux,W,H,2*u);
   let lisse=lisser(doux,W,H,fl,3+o.simple*.6*u,5+o.simple*1.1,2);
   const fonds=flou(brut[0],W,H,3*u),ecart=new Float32Array(N);for(let p=0;p<N;p++)ecart[p]=Math.abs(brut[0][p]-fonds[p]);
@@ -208,7 +228,9 @@ function dessiner(rgb,W,H,sub,o){
   const pal=palette(lisse,N,sub,o.teintes),k=pal.length;
   let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
-  z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5);
+  const garde=o.plume&&o.tri?importance(brut,sub,o.voulu,W,H,u):null;
+  if(garde)z=miettes(z,W,H,pal,aire*9,garde,o.tri);
+  z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5,garde,o.tri);
   const fidele=o.detail||o.plume&&o.precis?detailler(brut,W,H,o.plume?{...o,trait:0}:o,u):null,line=new Uint8Array(N);
   if(o.trait&&!o.plume){const ep=(o.trait<1?.36:.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
@@ -224,7 +246,7 @@ function dessiner(rgb,W,H,sub,o){
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
     const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  let traits=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(o.trait)traits=plumer(brut,lisse,z,W,H,o,u)}
+  let traits=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(o.trait)traits=plumer(brut,lisse,z,W,H,o,u,garde,sub)}
   return{traits,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
 return{dessiner,flou,versOk}
 })();

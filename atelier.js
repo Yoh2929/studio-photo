@@ -65,7 +65,7 @@ function dessiner(o,haut,ciel){
   const brut=new Uint8Array(N),fix=L.fix,suj=L.sujet;
   for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):suj&&suj[p*4]>110?1:0;
   const sub=etiqueter(brut,3);
-  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,plume:o.plume,precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
+  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,plume:o.plume,tri:o.tri||0,loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
   art.net=o.plume;
   if(art.traits){const g=Math.max(W,H)/1400,x=cx2(toile(W,H));x.strokeStyle='#000';Plume.dessiner(x,art.traits,1,(.75+o.trait*.65)*g);const a=x.getImageData(0,0,W,H).data,d=art.detail;for(let p=0;p<N;p++)art.line[p]=a[p*4+3]*(d?1-d[p]*.92:1);art.traits=null}
   const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=lumi(rgb,p*4);

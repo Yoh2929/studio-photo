@@ -52,12 +52,28 @@ function polir(t,force){ // moyenne glissante le long du trait, moins forte sur 
       if(l>force*7&&e<Math.min(force*1.3,l*.03)){droit=true;for(let i=0;i<4;i++)r.push([a[0]+(b[0]-a[0])*i/4,a[1]+(b[1]-a[1])*i/4])}else for(let i=c[k-1];i<c[k];i++)if((i-c[k-1])%Math.max(1,Math.round(force*.8))===0)r.push(o[i])}
     r.push(o[n-1]);return r}
   const pas=Math.max(1,Math.round(force*.8)),q=o.filter((p,i)=>i%pas===0||i===o.length-1);return q}
+// comme un dessinateur : les traits importants d'abord, puis seulement ceux qui ont la place de respirer.
+// garde (0-1) : importance de chaque point ; deux traits parallèles se tiennent d'autant plus loin que l'endroit compte peu
+function trier(l,W,H,garde,tri,mini,u){
+  const occ=new Uint8Array(W*H),out=[],angle=(t,i)=>{const a=t[Math.max(0,i-4)],b=t[Math.min(t.length-1,i+4)];return Math.atan2(b[1]-a[1],b[0]-a[0])};
+  for(const q of l){let s=0;for(const p of q.t)s+=garde[p[1]*W+p[0]];q.i=s/q.t.length;q.s=q.f*Math.sqrt(Math.min(q.g,160*u))*(.35+q.i)}
+  l.sort((a,b)=>b.s-a.s);
+  for(const q of l){if(q.g*(.35+q.f)<mini*(1+tri*.28*(1-q.i)))continue;
+    const libre=q.t.map((p,i)=>{const o=occ[p[1]*W+p[0]];if(!o)return 1;const d=Math.abs(((angle(q.t,i)-(o-1)*Math.PI/32)%Math.PI+Math.PI*1.5)%Math.PI-Math.PI/2);return d<.6?0:1});
+    // de petits recouvrements ne coupent pas le geste
+    for(let i=0,d=-1;i<=libre.length;i++)if(libre[i]===0){if(d<0)d=i}else if(d>=0){if(i-d<9*u&&d>0&&i<libre.length)libre.fill(1,d,i);d=-1}
+    let d=-1;for(let i=0;i<=libre.length;i++){if(libre[i]){if(d<0)d=i;continue}if(d<0)continue;const t=q.t.slice(d,i);d=-1;const entier=t.length===q.t.length,g=longueur(t);if(!entier&&g<Math.max(mini,q.g*.3))continue;
+      out.push({f:q.f*(1-.05*tri*(1-q.i)),g,t});
+      for(let j=0;j<t.length;j+=2){const[x,y]=t[j],r=Math.round(tri/10*(2.5+10*(1-garde[y*W+x])**1.3)*u),a=1+Math.round(((angle(t,j)+Math.PI)%Math.PI)*32/Math.PI)%32;
+        for(let b=-r;b<=r;b++)for(let c=-r;c<=r;c++){const X=x+c,Y=y+b;if(X<0||Y<0||X>=W||Y>=H||b*b+c*c>r*r)continue;const p=Y*W+X;if(!occ[p])occ[p]=a}}}}
+  return out}
 // m : encre 0-1 ; bas, haut : seuils (un trait faible reste s'il prolonge un trait fort) ; mini : longueur gardée ; e : échelle
-function tracer(m,W,H,{bas=.3,haut=.75,mini=12,ecart=9,lisse=2.2,poids=null}){
+function tracer(m,W,H,{bas=.3,haut=.75,mini=12,ecart=9,lisse=2.2,poids=null,garde=null,tri=0,u=1}){
   const N=W*H,g=new Uint8Array(N),t=[];for(let p=0;p<N;p++)if(m[p]>=haut&&!g[p]){g[p]=1;t.push(p);while(t.length){const p=t.pop(),x=p%W;for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const X=x+i,q=p+i+j*W;if(X>=0&&X<W&&q>=0&&q<N&&!g[q]&&m[q]>=bas){g[q]=1;t.push(q)}}}}
   let l=suivre(squelette(g,W,H),W,H).filter(t=>t.length>2);l=relier(l,W,ecart);
   // chaque trait garde sa force : les contours sont pleins, la matière est plus fine
-  return l.map(t=>{const f=poids?t.reduce((v,p)=>v+poids[p[1]*W+p[0]],0)/t.length:1,g=longueur(t);return{f:Math.min(1,f*(.6+.4*Math.min(1,g/(mini*6)))),g,t}}).filter(q=>q.g*(.35+q.f)>=mini).map(q=>({f:q.f,p:polir(q.t,lisse)}))}
+  const l2=l.map(t=>{const f=poids?t.reduce((v,p)=>v+poids[p[1]*W+p[0]],0)/t.length:1,g=longueur(t);return{f:Math.min(1,f*(.6+.4*Math.min(1,g/(mini*6)))),g,t}}).filter(q=>q.g*(.35+q.f)>=mini);
+  return(tri&&garde?trier(l2,W,H,garde,tri,mini,u):l2).map(q=>({f:q.f,p:polir(q.t,lisse)}))}
 // trace les courbes à l'échelle k ; ep : épaisseur ; les bouts libres s'affinent comme une plume qu'on lève
 function dessiner(x,traits,k,ep){
   x.lineCap=x.lineJoin='round';

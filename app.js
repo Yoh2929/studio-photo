@@ -7,20 +7,20 @@ const attendre=ms=>new Promise(r=>setTimeout(r,ms)),nouvelId=()=>Date.now().toSt
 
 /* ---------- état ---------- */
 const NIVEAUX={
- 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true},
- 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false},
- 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false},
- 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false},
- 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false},
- 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false}
+ 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6},
+ 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false,tri:0},
+ 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false,tri:0},
+ 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false,tri:0},
+ 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false,tri:0},
+ 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false,tri:0}
 };
 const DEFAUT={...NIVEAUX['Dessinateur'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,
   bg:'photo',bg1:'#8cc4cd',bg2:'#f2e9c3',format:'3000x4000',formatChoisi:false,zoom:100,panx:0,pany:0,prolonger:true,frame:'0',fw:4,fc:'#2f6f73',derriere:false,items:[],recolors:[]};
 // ce qu'une nouvelle photo reprend de la précédente
-const HABITUDES=['plume','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','prolonger','frame','fw','fc','derriere'];
+const HABITUDES=['plume','tri','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','prolonger','frame','fw','fc','derriere'];
 const garderCles=(o,cles)=>structuredClone(Object.fromEntries(cles.filter(k=>k in o).map(k=>[k,o[k]])));
 const habitudes=()=>{try{return JSON.parse(localStorage.getItem('studio-habitudes'))||{}}catch{return{}}};
-const ancien=x=>({plume:false,...x}); // un travail d'avant le trait de plume garde son aspect
+const ancien=x=>({plume:false,tri:0,...x}); // un travail d'avant le trait de plume garde son aspect
 const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.ambiance])o.ambiance='Glaz';return o};
 
 let e=completer(habitudes()),fiche=null,photo=null,centre=[.5,.5],W=1050,H=1400;
@@ -69,7 +69,7 @@ function poste(recevoir){ // un Web Worker, ou la page elle-même si le navigate
       setTimeout(()=>{if(!pret&&!mort){file=file.map(f=>f[0]||f);basculer()}},8000)}catch{basculer()}
   return{envoyer(m,t){if(pret)w.postMessage(m,t);else file.push(sansWorker?m:[m,t])},tuer(){mort=true;w?.terminate()}}}
 
-const DESSIN=['plume','detail','simple','teintes','trait','finesse'];
+const DESSIN=['plume','tri','detail','simple','teintes','trait','finesse'];
 function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,mer:e.mer,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
   recolors:e.recolors.map(r=>({x:(P.x+r.u*P.w)/W,y:(P.y+r.v*P.h)/H,color:r.color,all:r.all}))}}
 const cadrageCle=P=>[fiche.id,W,H,P.x,P.y,P.w,P.haut].join();
@@ -81,7 +81,7 @@ function commande(s,dejaLa,brouillon){ // tout ce qu'il faut à l'atelier ; n'en
   mettre('rgb',k,()=>{const c=mk(W*s,H*s),x=cx2(c);dessinerPhoto(x,s);return x.getImageData(0,0,W*s,H*s).data});
   mettre('sujet',k,()=>{if(!photo.sujet)return null;const a=lire(photo.sujet,P,s);if(masques.rempli){const b=lire(masques.rempli,P,s);for(let i=0;i<a.length;i+=4)if(b[i+3]>128)a[i]=0}return a});
   for(const n of MASQUES)if(n!=='rempli')mettre(n,masques[n]?k+masques[n].v:'',()=>masques[n]?lire(masques[n],P,s):null);
-  return[{type:'dessin',W:W*s,H:H*s,couches,haut:P.haut*s,ciel:true,dessin:garderCles(e,DESSIN),brouillon,couleur:couleurs(e.ambiance,P),cle:cleDessin(P)+'x'+s},t]}
+  return[{type:'dessin',W:W*s,H:H*s,couches,haut:P.haut*s,ciel:true,dessin:{...garderCles(e,DESSIN),loupe:P.w*s/photo.width},brouillon,couleur:couleurs(e.ambiance,P),cle:cleDessin(P)+'x'+s},t]}
 
 let atelier=null,envoyees={},vol=null,aFaire=false,suite=[],numero=0,fait='',minute=0;
 function demander(ms=0){ // redessine ce qui a changé ; un dessin dépassé est abandonné tout de suite
@@ -329,7 +329,9 @@ async function ouvrir(id){
   montrer();montrerVersions();peindre();{const b=$('ambiances').querySelector('[aria-pressed=true]');$('ambiances').scrollLeft=b.offsetLeft-$('ambiances').offsetLeft-100}
   if(f.sujet){const i=await deFichier(f.sujet);p.sujet=mk(320,320);cx2(p.sujet).drawImage(i,0,0)}
   else{occupe('Lecture de la photo…');await attendre(60);try{p.sujet=await Sujet.detecter(p);f.sujet=await enBlob(p.sujet,'image/png')}catch{if(jeton===ouverture)avis('Le sujet n\'a pas été repéré. Vous pouvez le peindre dans Retouche.')}}
-  if(jeton!==ouverture)return;if(p.sujet)centre=Sujet.centre(p.sujet);for(const it of e.items)if(it.type==='text')police(it).then(peindre);
+  if(jeton!==ouverture)return;if(p.sujet)centre=Sujet.centre(p.sujet);
+  if(neuve&&Math.max(p.width,p.height)<700)avis(`Photo toute petite (${p.width} × ${p.height}) : le dessin sera simplifié. Une version plus grande donnera bien plus de détails.`);
+ for(const it of e.items)if(it.type==='text')police(it).then(peindre);
   pretADessiner=true;peindre();demander();
   if(m.erase){choix=m.erase;delete m.erase;sales.add('erase');effacerChoix()}} // retouches faites avec l'ancienne gomme
 for(const id of['fichiers','fichiers2'])$(id).onchange=x=>{const l=[...x.target.files];x.target.value='';ajouter(l)};
