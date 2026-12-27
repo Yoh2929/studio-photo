@@ -162,8 +162,16 @@ function sansBouts(out,W,H,mini){ // retire les bouts de trait trop courts
     if(Math.hypot(x1-x0,y1-y0)<mini)for(let j=0;j<n;j++)out[pile[j]]=0}
   return out}
 
+/* ---------- 6. détailler ---------- */
+// Second dessin, très fidèle : matière à peine lissée, clarté rangée en paliers doux, trait fin sans contour ajouté (les lettres restent lisibles)
+function detailler(brut,W,H,o,u){
+  const N=W*H,fl=courant(brut,W,H,1),c=lisser(brut,W,H,fl,1.6*u+.6,3.5,1),fin=new Uint8ClampedArray(N*3),pas=8;
+  for(let p=0;p<N;p++){const l=c[0][p],q=Math.round(l/pas)*pas,v=q+pas/2*Math.tanh(3*(l-q)/pas),k=vif(l*.35+v*.65,c[1][p],c[2][p]);fin[p*3]=k[0];fin[p*3+1]=k[1];fin[p*3+2]=k[2]}
+  const t=o.trait?encrer(c[0],W,H,fl,(.55+o.trait*.05)*u,o.finesse-1):null;if(t)sansBouts(t,W,H,7*u);
+  return{fin,trait:t}}
+
 /* ---------- ensemble ---------- */
-// o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité)
+// o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité), detail (null ou carte 0-1 : part du dessin fidèle en chaque point)
 function dessiner(rgb,W,H,sub,o){
   const N=W*H,u=Math.max(W,H)/1400,brut=teintes(rgb,W,H);
   const doux=brut.map(a=>flou(a,W,H,1,1)),fl=courant(doux,W,H,2*u);
@@ -176,18 +184,21 @@ function dessiner(rgb,W,H,sub,o){
   let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
   z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5);
-  const line=new Uint8Array(N);
+  const fidele=o.detail?detailler(brut,W,H,o,u):null,line=new Uint8Array(N);
   if(o.trait){const ep=(.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
     const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.9),t=new Float32Array(N);
     for(let p=0;p<N;p++)t[p]=Math.max(bord[p],gros[p]*.95,fin?fin[p]*.75:0);
-    sansBouts(t,W,H,mini);const net=flou(t,W,H,1);for(let p=0;p<N;p++)line[p]=255*borne((net[p]-.16)*1.75,0,1)}
+    sansBouts(t,W,H,mini);
+    if(fidele){ // là où l'on garde le détail, seuls les grands contours du dessin simplifié restent
+      const longs=sansBouts(t.slice(),W,H,110*u),d=o.detail;for(let p=0;p<N;p++)if(d[p])t[p]=t[p]*(1-d[p])+d[p]*Math.max(longs[p]*.55,fidele.trait[p]*.8)}
+    const net=flou(t,W,H,1);for(let p=0;p<N;p++)line[p]=255*borne((net[p]-.16)*1.75,0,1)}
   // zones calmes (ciel, mer) : l'aplat garde une part du dégradé réel, comme un lavis ;
   const g=flou(fl.force,W,H,4*u),rvb=pal.map(c=>vif(c[0],c[1]/PC,c[2]/PC)),nuance=new Int8Array(N*3);
   // ailleurs seule la couleur est nuancée, pas la clarté : l'aplat reste franc mais un œil bleu reste bleu
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
     const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  return{lab,pal:[...rvb,...rvb],nf:k,line,nuance}}
+  return{lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
 return{dessiner,flou,versOk}
 })();

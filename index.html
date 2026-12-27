@@ -23,6 +23,8 @@ label{display:block;margin:10px 0 0}
 input[type=range]{width:100%;accent-color:var(--ac)}
 input[type=color]{width:56px;height:36px;border:0;background:none;vertical-align:middle}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+@media(min-width:900px){main{max-width:1240px;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0 28px;align-items:start}#stage{grid-row:1/9;align-self:start}section{grid-column:2;padding-top:8px}canvas#view{max-height:calc(100vh - 120px)}nav{justify-content:center;flex-wrap:wrap}}
+#loupe{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto}#loupe[hidden]{display:none}#loupe canvas{display:block;margin:auto}#fermer{position:fixed;top:12px;right:20px}
 .row{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
 section[hidden]{display:none}
 h2{font-size:15px;margin:16px 0 0}
@@ -31,6 +33,7 @@ h2{font-size:15px;margin:16px 0 0}
 <body>
 <main>
 <div id="stage"><canvas id="view" width="900" height="1200"></canvas><p id="msg">Choisissez une photo pour commencer.</p><nav id="tabs"></nav></div>
+<div id="loupe" hidden><canvas id="grand"></canvas><button class="main" id="fermer">Fermer</button></div>
 
 <section data-tab="Photo">
 <label>Photo (elle reste sur votre appareil)<input type="file" id="file" accept="image/*"></label>
@@ -38,13 +41,16 @@ h2{font-size:15px;margin:16px 0 0}
 <div class="grid" id="presets"></div>
 <label>Titre (facultatif)<input type="text" id="titre" maxlength="30" placeholder="PLOUESCAT"></label>
 <label>Sous-titre (facultatif)<input type="text" id="soustitre" maxlength="40"></label>
+<div class="row"><button id="derriere" aria-pressed="false">Titre derrière le décor</button></div>
 <h2>Cadrage et dessin</h2>
 <div class="row"><button id="prolonger" aria-pressed="true">Affiche verticale, ciel prolongé</button></div>
 <label>Zoom<input type="range" id="zoom" min="50" max="300" value="100"></label>
 <label>Position gauche / droite<input type="range" id="panx" min="-100" max="100" value="0"></label>
 <label>Position haut / bas<input type="range" id="pany" min="-100" max="100" value="0"></label>
 <label>Dessin<select id="dessin"><option value="encre">Encre et aplats</option><option value="classique">Ancien dessin</option></select></label>
+<div class="row"><button id="agrandir">Voir en grand</button></div>
 <div data-dessin="encre">
+<label>Détails de la photo (textes, visages, matières)<input type="range" id="ndetail" min="0" max="10" value="0"></label>
 <label>Simplifier<input type="range" id="nsimp" min="1" max="10" value="4"></label>
 <label>Nombre de couleurs<input type="range" id="ndet" min="5" max="40" value="22"></label>
 <label>Épaisseur du trait<input type="range" id="ntrait" min="0" max="10" value="4"></label>
@@ -88,6 +94,9 @@ h2{font-size:15px;margin:16px 0 0}
 <section data-tab="Retouche" hidden>
 <label>Outil (touchez l'image)<select id="tool">
 <option value="">Aucun (faire défiler)</option>
+<option value="texte">Effacer une écriture</option>
+<option value="d1">Garder les détails ici</option>
+<option value="d0">Simplifier ici</option>
 <option value="fill">Recolorer une forme</option>
 <option value="fillall">Recolorer partout cette couleur</option>
 <option value="paint">Peindre avec ma couleur</option>
@@ -101,6 +110,7 @@ h2{font-size:15px;margin:16px 0 0}
 <option value="m4">Remplacer par : sable</option>
 <option value="m5">Remplacer par : herbe</option>
 <option value="m0">Gomme (annuler sur une zone)</option></select></label>
+<p id="aide"></p>
 <div class="row">Ma couleur <input type="color" id="pick" value="#e8793a"></div>
 <label>Taille du pinceau<input type="range" id="brush" min="1" max="15" value="4"></label>
 <div class="row"><button id="undo">Annuler</button><button id="sea">Auto bord de mer</button><button id="resetfix">Tout effacer</button></div>
@@ -152,6 +162,7 @@ const rng=a=>()=>(a=(a*16807)%2147483647)/2147483647;
 let W=900,H=1200,N=W*H;
 let focus=[.5,.5],photo=null,maps=null,engine=null,bgImage=null;
 let art=null;            // labels, couleurs de base, traits
+let solCanvas=null;       // le décor sans le ciel, pour passer le titre derrière
 let artCanvas=mk(W,H);   // illustration colorée
 let items=[],sel=null,recolors=[],history=[];
 const adj={all:{},sub:{},back:{}};
@@ -234,9 +245,15 @@ function kmeans(sm,sel,k){
 // position de la photo dans le document
 // affiche verticale : la photo garde le bas et le ciel repeint se prolonge au-dessus
 const prolonge=()=>photo&&photo.ciel&&$('ciel').value!=='photo'&&$('prolonger').getAttribute('aria-pressed')==='true';
-function place(){const haute=prolonge()&&photo.width/photo.height>W/H,k=Math.max(W/photo.width,(haute?.66:1)*H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;
+function cadreHaut(){ // cherche, au plus près du cadrage voulu, une fenêtre dont le haut est du ciel ; sinon pas de prolongement
+  if(!prolonge()||photo.width/photo.height<=W/H)return null;
+  const k=Math.max(W/photo.width,.66*H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;if(h>=H||w<W-1)return null;
+  const c=photo.ciel,n=c.length,l=Math.max(1,Math.min(n,Math.ceil(W/w*n)+1)),veut=Math.max(0,Math.min(1,(focus[0]*w-W/2)/(w-W||1)-$('panx').value/100))*(n-l);let best=null,bd=1e9;
+  for(let i=0;i<=n-l;i++){let s=0;for(let j=0;j<l;j++)s+=c[i+j];if(s<l)continue;const d=Math.abs(i-veut);if(d<bd){bd=d;best=i}}
+  return best===null?null:{k,x:-best/n*w}}
+function place(){const ch=cadreHaut(),haute=!!ch,k=ch?ch.k:Math.max(W/photo.width,H/photo.height)*$('zoom').value/100,w=photo.width*k,h=photo.height*k;
   const at=(D,d,c,v)=>{const lo=Math.min(0,D-d),hi=Math.max(0,D-d),base=Math.max(lo,Math.min(hi,D/2-c*d));const p=base+v/100*Math.abs(D-d);return d>=D?Math.max(lo,Math.min(hi,p)):p};
-  return{x:at(W,w,focus[0],+$('panx').value),y:haute&&h<H?Math.max(0,Math.min(H-h,(H-h)*(1+$('pany').value/100))):at(H,h,focus[1],+$('pany').value),w,h}}
+  return{x:haute?ch.x:at(W,w,focus[0],+$('panx').value),y:haute&&h<H?Math.max(0,Math.min(H-h,(H-h)*(1+$('pany').value/100))):at(H,h,focus[1],+$('pany').value),w,h}}
 function read(c){const t=mk(W,H),x=cx2(t),P=place();x.imageSmoothingEnabled=false;x.drawImage(c,P.x,P.y,P.w,P.h);return x.getImageData(0,0,W,H).data}
 
 function inpaint(rgb,hole){ // bouche un trou en diffusant les couleurs voisines
@@ -252,21 +269,37 @@ function inpaint(rgb,hole){ // bouche un trou en diffusant les couleurs voisines
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(!hole[p])continue;const i=(y/s|0)*w+(x/s|0),g=(r()-.5)*8;for(let c=0;c<3;c++)rgb[p*4+c]=v[i*3+c]+g}
 }
 
+function effacerTexte(rgb,carte){ // dans la zone peinte, retire ce qui tranche sur la teinte dominante du panneau, puis rebouche
+  let x0=W,x1=-1,y0=H,y1=-1;for(let p=0;p<N;p++)if(carte[p*4+3]>128){const x=p%W,y=p/W|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(x1<0)return;
+  const g=Math.max(W,H)/1400,R=Math.round(20*g),pas=Math.max(2,Math.round(3*g)),c=Math.max(2,Math.round(4*g)),lum=p=>.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
+  const w=Math.ceil((x1-x0+1)/c)+1,h=Math.ceil((y1-y0+1)/c)+1,fond=new Float32Array(w*h),seuil=new Float32Array(w*h);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const X=x0+i*c,Y=y0+j*c,v=[];
+    for(let b=-R;b<=R;b+=pas)for(let a=-R;a<=R;a+=pas){const x=X+a,y=Y+b;if(x<0||y<0||x>=W||y>=H)continue;const p=y*W+x;if(carte[p*4+3]>128)v.push(lum(p))}
+    if(v.length<4){fond[j*w+i]=-1;continue}v.sort((a,b)=>a-b);const m=v[v.length>>1],e=v.map(q=>Math.abs(q-m)).sort((a,b)=>a-b)[v.length*.4|0];fond[j*w+i]=m;seuil[j*w+i]=Math.max(9,Math.min(26,e*2.2))}
+  const enc=new Float32Array(N);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const p=y*W+x;if(carte[p*4+3]<=128)continue;const k=Math.round((y-y0)/c)*w+Math.round((x-x0)/c);if(fond[k]>=0&&Math.abs(lum(p)-fond[k])>seuil[k])enc[p]=1}
+  const large=Moteur.flou(enc,W,H,Math.round(2.5*g),1),trou=new Uint8Array(N);for(let p=0;p<N;p++)if(large[p]>.06&&carte[p*4+3]>128)trou[p]=1;
+  inpaint(rgb,trou)}
+function carteDetail(){ // réglage général, corrigé par les pinceaux « garder » et « simplifier »
+  const base=+$('ndetail').value/10,m=read(maps.detail),d=new Float32Array(N);let max=0;
+  for(let p=0;p<N;p++){d[p]=m[p*4+3]>128?(m[p*4]>128?1:0):base;if(d[p]>max)max=d[p]}
+  return max?Moteur.flou(d,W,H,4):null}
 function build(){ // étape lourde : formes, teintes et traits
   if(!photo)return;
   const t=mk(W,H),x=cx2(t),P=place();x.fillStyle='#e9e2d0';x.fillRect(0,0,W,H);x.drawImage(photo,P.x,P.y,P.w,P.h);
-  if(prolonge()&&P.y>0)x.drawImage(photo,0,0,photo.width,2,P.x,0,P.w,P.y+1);
+  if(cadreHaut()&&P.y>0)x.drawImage(photo,0,0,photo.width,2,P.x,0,P.w,P.y+1);
   const rgb=x.getImageData(0,0,W,H).data;
   const er=read(maps.erase),hole=new Uint8Array(N);let holes=0;for(let p=0;p<N;p++)if(er[p*4+3]>128){hole[p]=1;holes++}
   if(holes)inpaint(rgb,hole);
+  effacerTexte(rgb,read(maps.texte));
   const fix=read(maps.fix),auto=maps.subject?read(maps.subject):null,raw=new Uint8Array(N);
   for(let p=0;p<N;p++){raw[p]=fix[p*4+3]>128?(fix[p*4]>128?1:0):hole[p]?0:auto&&auto[p*4]>110?1:0}
   const sub=smoothLabels(raw,2,3),s=+$('simp').value;
   if($('dessin').value==='encre'){
-    art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:+$('ndet').value,simple:+$('nsimp').value,trait:+$('ntrait').value,finesse:+$('nfin').value})};
+    art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:+$('ndet').value,simple:+$('nsimp').value,trait:+$('ntrait').value,finesse:+$('nfin').value,detail:carteDetail()})};
     const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2];
     const v=art.pal.map(c=>.3*c[0]+.59*c[1]+.11*c[2]);art.lum=lum;art.tone=blur(blur(lum,5),5);art.range=[Math.min(...v),Math.max(...v)];
-    const c=Ciel.reperer(rgb,W,H);art.ciel=c&&c.masque;
+    const c=Ciel.reperer(rgb,W,H);art.ciel=c&&c.masque;if(art.ciel&&cadreHaut())art.ciel.fill(1,0,Math.max(0,Math.floor(P.y))*W);
     recolor();return}
   const ch=[0,1,2].map(c=>{const a=new Float32Array(N);for(let p=0;p<N;p++)a[p]=rgb[p*4+c];return a});
   const soft=r=>{const b=ch.map(a=>blur(blur(a,r),r)),o=new Float32Array(N*3);for(let p=0;p<N;p++)for(let c=0;c<3;c++)o[p*3+c]=b[c][p];return o};
@@ -295,6 +328,10 @@ function flood(seed,key){ // forme connexe de même teinte
   const m=new Uint8Array(N),st=[seed],l=key[seed];m[seed]=1;
   while(st.length){const p=st.pop(),x=p%W;for(const q of [x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<N&&!m[q]&&key[q]===l){m[q]=1;st.push(q)}}
   return m}
+function table(who,range){ // styled() précalculé sur une grille, pour colorer chaque point d'un dessin détaillé
+  const n=17,t=new Float32Array(n*n*n*3);for(let r=0,i=0;r<n;r++)for(let g=0;g<n;g++)for(let b=0;b<n;b++){const c=styled([r*255/16,g*255/16,b*255/16],who,range);t[i++]=c[0];t[i++]=c[1];t[i++]=c[2]}
+  return(r,g,b,o)=>{r/=15.9376;g/=15.9376;b/=15.9376;const R=r|0,G=g|0,B=b|0,x=r-R,y=g-G,z=b-B,i=((R*n+G)*n+B)*3,A=n*n*3,C=n*3;
+    for(let k=0;k<3;k++){const j=i+k;o[k]=((t[j]*(1-z)+t[j+3]*z)*(1-y)+(t[j+C]*(1-z)+t[j+C+3]*z)*y)*(1-x)+((t[j+A]*(1-z)+t[j+A+3]*z)*(1-y)+(t[j+A+C]*(1-z)+t[j+A+C+3]*z)*y)*x}}}
 function recolor(){ // étape rapide : couleurs
   if(!art){compose();return}
   const{sub,lab,pal,nf,line,tone,range}=art,cols=pal.map((c,i)=>styled(c,i<nf?'sub':'back',range));
@@ -307,7 +344,7 @@ function recolor(){ // étape rapide : couleurs
   const mc={};for(let m=2;m<=5;m++)mc[m]=MAT[m].map(h=>styled(hex(h),'back',[90,230]));
   const g=MAT[1].map(h=>styled(hex(h),'back',[90,230]));
   let skyBottom=1;for(let p=0;p<N;p++)if(mat[p]===1)skyBottom=p/W|0;
-  let peint=null;
+  let peint=null;const det=art.fin&&art.detail,tS=det&&table('sub',range),tF=det&&table('back',range),pt=[0,0,0];
   if(repeint&&skyBottom>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(skyBottom=0;skyBottom<H-1&&a<n*.995;skyBottom++)a+=v[skyBottom];
     const t=mk(W,H),x=cx2(t);Ciel.peindre(x,W,H,skyBottom,{teinte:$('ciel').value,nuages:+$('nuages').value,oiseaux:$('oiseaux').getAttribute('aria-pressed')==='true',graine});peint=x.getImageData(0,0,W,H).data;
     const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bordCiel=Moteur.flou(f,W,H,4*Math.max(W,H)/1400)}
@@ -315,7 +352,8 @@ function recolor(){ // étape rapide : couleurs
     if(m===1&&peint)c=[peint[o],peint[o+1],peint[o+2]];
     else if(m===1){const u=Math.min(1,(p/W|0)/skyBottom);c=[0,1,2].map(k=>g[0][k]+(g[1][k]-g[0][k])*u)}
     else if(m){const t=q[m],v=tone[p];c=mc[m][v>t[2]?3:v>t[1]?2:v>t[0]?1:0]}
-    else{c=cols[lab[p]];if(art.nuance){const n=art.nuance,j=p*3;if(T[theme].doux){const v=(.3*n[j]+.59*n[j+1]+.11*n[j+2])*-.45;c=[c[0]+n[j]*.75+v,c[1]+n[j+1]*.75+v,c[2]+n[j+2]*.75+v]}else if(T[theme].ramp){const v=.3*n[j]+.59*n[j+1]+.11*n[j+2];c=[c[0]+v,c[1]+v,c[2]+v]}else c=[c[0]+n[j],c[1]+n[j+1],c[2]+n[j+2]]}}
+    else{c=cols[lab[p]];if(art.nuance){const n=art.nuance,j=p*3;if(T[theme].doux){const v=(.3*n[j]+.59*n[j+1]+.11*n[j+2])*-.45;c=[c[0]+n[j]*.75+v,c[1]+n[j+1]*.75+v,c[2]+n[j+2]*.75+v]}else if(T[theme].ramp){const v=.3*n[j]+.59*n[j+1]+.11*n[j+2];c=[c[0]+v,c[1]+v,c[2]+v]}else c=[c[0]+n[j],c[1]+n[j+1],c[2]+n[j+2]]}
+      if(det&&det[p]>.004){const f=art.fin,j=p*3,q=det[p];(sub[p]?tS:tF)(f[j],f[j+1],f[j+2],pt);c=[c[0]+(pt[0]-c[0])*q,c[1]+(pt[1]-c[1])*q,c[2]+(pt[2]-c[2])*q]}}
     d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=see&&!sub[p]&&!m?0:255}
   // recolorations manuelles
   const P=place(),paint=read(maps.paint);
@@ -328,6 +366,7 @@ function recolor(){ // étape rapide : couleurs
   for(let p=0;p<N;p++){let a=line[p]/255;if(!a)continue;if(mat[p]===1&&!(bordCiel&&bordCiel[p]<.98))continue;const o=p*4;if(!d[o+3]){if(!sub[p]&&(art.nuance||line[p]<255))continue;d[o+3]=255}
     for(let k=0;k<3;k++)d[o+k]+=(ink[k]-d[o+k])*a}
   artCanvas.width=W;artCanvas.height=H;const x=cx2(artCanvas);x.putImageData(img,0,0);
+  solCanvas=null;if(bordCiel){const c=new ImageData(new Uint8ClampedArray(d),W,H);for(let p=0;p<N;p++){let a=mat[p]===1?line[p]/255:1;c.data[p*4+3]=255*a}solCanvas=mk(W,H);cx2(solCanvas).putImageData(c,0,0)}
   // matières : vaguelettes, grains, brins
   const r=rng(99);x.lineCap='round';
   for(let i=0;i<N/200;i++){const X=r()*W|0,Y=r()*H|0,m=mat[Y*W+X],k=r();if(m<2||X<20||X>W-20||mat[Y*W+X-18]!==m||mat[Y*W+X+18]!==m)continue;
@@ -402,13 +441,15 @@ function render(x,w,h,guides){
   if(art){background(x,w,h);x.imageSmoothingQuality='high';x.drawImage(artCanvas,0,0,w,h)}
   const g=+$('grain').value;
   if(g){x.save();x.globalAlpha=g/200;x.globalCompositeOperation='overlay';x.scale(w/225,w/900);x.fillStyle=x.createPattern(grainTile,'repeat');x.fillRect(0,0,225,900*h/w);x.restore()}
+  const cache=solCanvas&&$('derriere').getAttribute('aria-pressed')==='true';
+  if(cache){for(const it of items)if(it.role==='titre'){x.save();x.translate(it.x*w,it.y*h);x.rotate(it.rot*Math.PI/180);it.box=drawText(x,it,w);x.restore()}x.drawImage(solCanvas,0,0,w,h)}
   const f=+$('frame').value,t=$('fw').value/100*Math.min(w,h);
   if(f){x.save();
     const ring=(inset,width,color)=>{x.strokeStyle=color;x.lineWidth=width;x.beginPath();if(round)x.arc(w/2,h/2,Math.min(w,h)/2-inset-width/2,0,7);else x.rect(inset+width/2,inset+width/2,w-2*inset-width,h-2*inset-width);x.stroke()};
     if(f===1)ring(0,t,'#fffdf6');if(f===3)ring(0,t,$('fc').value);if(f===2){ring(0,t,'#fffdf6');ring(t*1.3,t*.18,$('fc').value);ring(t*1.7,t*.08,$('fc').value)}
     x.restore()}
   for(const it of items){x.save();x.translate(it.x*w,it.y*h);x.rotate(it.rot*Math.PI/180);let box;
-    if(it.type==='text')box=drawText(x,it,w);
+    if(cache&&it.role==='titre')box=it.box;else if(it.type==='text')box=drawText(x,it,w);
     else{const s=it.size/100*w;if(it.flip)x.scale(-1,1);
       if(it.type==='img'){const hh=s*it.img.height/it.img.width;x.drawImage(it.img,-s/2,-hh/2,s,hh);box={w:s,h:hh}}
       else{x.scale(s/100,s/100);x.fillStyle=it.color;x.strokeStyle=it.name==='Soleil'||it.name==='Vague'?it.color:'#3a3234';x.lineWidth=1.5;S[it.name](x,it.color);box={w:s,h:s}}}
@@ -423,7 +464,7 @@ function compose(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(view.wi
 /* ---------- réglages ---------- */
 let timer=0;
 function later(fn,ms=200){clearTimeout(timer);timer=setTimeout(async()=>{msg('Dessin en cours…');await new Promise(r=>setTimeout(r,30));try{fn();msg(photo?'':'Choisissez une photo pour commencer.')}catch(e){msg('Erreur : '+e.message)}},ms)}
-for(const id of ['nsimp','ndet','ntrait','nfin','zoom','panx','pany','simp','det','detbg','outline','lines','fine'])$(id).oninput=()=>later(build,350);
+for(const id of ['ndetail','nsimp','ndet','ntrait','nfin','zoom','panx','pany','simp','det','detbg','outline','lines','fine'])$(id).oninput=()=>later(build,350);
 for(const id of ['force','bg','ink'])$(id).oninput=()=>later(recolor,120);
 for(const id of ['bg1','bg2','grain','frame','fw','fc'])$(id).oninput=compose;
 for(const e of document.querySelectorAll('[data-adj]'))e.oninput=()=>{adj[$('target').value][e.dataset.adj]=+e.value;later(recolor,120)};
@@ -432,7 +473,10 @@ $('target').oninput=showAdj;
 $('resetadj').onclick=()=>{adj.all={};adj.sub={};adj.back={};showAdj();later(recolor,0)};
 const showDessin=()=>{for(const d of document.querySelectorAll('[data-dessin]'))d.hidden=d.dataset.dessin!==$('dessin').value};
 $('dessin').oninput=()=>{showDessin();later(build,0)};
-$('tool').oninput=touch;
+const AIDE={texte:'Passez sur les mots seulement, sans toucher le bord du panneau. Le fond est reconstitué.',d1:'Passez sur un panneau, un visage ou une façade à garder précis.',d0:'Passez sur une zone trop chargée (foule, étalages) pour la calmer.',erase:'Efface tout ce que vous couvrez, objet compris.'};
+$('tool').oninput=()=>{touch();$('aide').textContent=AIDE[$('tool').value]||''};
+$('agrandir').onclick=()=>{const g=$('grand');g.width=W;g.height=H;render(g.getContext('2d'),W,H,false);$('loupe').hidden=false;const l=$('loupe');l.scrollLeft=(l.scrollWidth-l.clientWidth)/2};
+$('fermer').onclick=()=>{$('loupe').hidden=true};addEventListener('keydown',e=>{if(e.key==='Escape')$('loupe').hidden=true});
 function sizeDoc(){const[a,b]=$('format').value.replace('r','').split('x').map(Number),k=1400/Math.max(a,b);W=Math.round(a*k);H=Math.round(b*k);N=W*H}
 let formatChoisi=false;
 function formatAuto(){ // le format suit la photo et le style tant qu'on n'en a pas choisi un
@@ -444,17 +488,18 @@ $('format').oninput=()=>{formatChoisi=true;sizeDoc();art=null;compose();later(bu
 /* ---------- styles en un clic ---------- */
 let graine=1,preset=null,cadre=false;
 for(const k in Ciel.CIELS)$('ciel').add(new Option(Ciel.CIELS[k].nom,k));
-const ENCRE={dessin:'encre',nsimp:5,ndet:18,ntrait:1,nfin:7,ink:'#474247',force:100,grain:10,frame:'0',bg:'photo',theme:'Affiche douce',police:'Fira Sans Condensed',corps:15,espace:3,encreTitre:'#fbeecb',haut:.17};
+const ENCRE={dessin:'encre',ndetail:0,nsimp:5,ndet:18,ntrait:1,nfin:7,ink:'#474247',force:100,grain:10,frame:'0',bg:'photo',theme:'Affiche douce',police:'Fira Sans Condensed',corps:15,espace:3,encreTitre:'#fbeecb',haut:.17};
 const PRESETS={
  'Glaz':{...ENCRE,ciel:'glaz'},
  'Bleu ciel':{...ENCRE,ciel:'azur'},
  'Rose':{...ENCRE,ciel:'rose',theme:'Douce et rosée'},
  'Bleu du soir':{...ENCRE,ciel:'bleu',theme:'Douce et rosée'},
  'Sans trait':{...ENCRE,ciel:'pur',nsimp:7,ntrait:0,frame:'1',fw:5,police:'Saira Extra Condensed',corps:17,espace:28,encreTitre:'#ffffff',haut:.16},
+ 'Très détaillé':{...ENCRE,ciel:'azur',ndetail:9,nsimp:3,ndet:24},
  'Couleurs photo':{...ENCRE,ciel:'photo',nsimp:4,ndet:22,ntrait:4,ink:'#3a3234',grain:8,theme:'Affiche rétro'}
 };
 const setTheme=n=>{theme=n;for(const y of $('themes').children)y.setAttribute('aria-pressed',y.textContent===n)};
-function choisir(n){preset=PRESETS[n];const cle=()=>['dessin','nsimp','ndet','ntrait','nfin','format'].map(i=>$(i).value).join()+prolonge(),avant=cle();
+function choisir(n){preset=PRESETS[n];const cle=()=>['dessin','ndetail','nsimp','ndet','ntrait','nfin','format'].map(i=>$(i).value).join()+prolonge(),avant=cle();
   for(const k in preset)if($(k)&&LOOK.includes(k))$(k).value=preset[k];setTheme(preset.theme);showDessin();
   for(const y of $('presets').children)y.setAttribute('aria-pressed',y.textContent===n);
   formatAuto();sizeDoc();cadre=prolonge();titrer();if(!art||avant!==cle()){art=null;later(build,0)}else later(recolor,0)}
@@ -467,6 +512,7 @@ function titrer(){ // le titre suit le style et se met à la largeur de l'affich
     const ajuster=()=>{vx.save();vx.font=`100px "${police}",sans-serif`;const n=[...it.text],l=vx.measureText(it.text).width+(n.length-1)*it.space/2;vx.restore();it.size=Math.min(taille,(W>H?46:62)/(l/100));touch();compose()};
     ajuster();document.fonts.load(`40px "${police}"`,it.text).then(()=>items.includes(it)&&it.font===police&&ajuster(),()=>{})} // la mesure change quand la police arrive
   touch();compose()}
+$('derriere').onclick=()=>{$('derriere').setAttribute('aria-pressed',$('derriere').getAttribute('aria-pressed')!=='true');compose()};
 $('titre').oninput=$('soustitre').oninput=titrer;
 for(const n in PRESETS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>choisir(n);$('presets').append(b)}
 $('ciel').oninput=()=>{const p=cadre;cadre=prolonge();p!==cadre?cadrer():later(recolor,0)};$('nuages').oninput=()=>later(recolor,120);
@@ -490,6 +536,7 @@ $('bgfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{bgImag
 
 /* ---------- gestes sur l'image ---------- */
 let drag=null,stroke=null;
+const CARTES=['mat','paint','erase','fix','detail','texte'],LOURDES=['erase','fix','detail','texte']; // les secondes obligent à redessiner
 const at=e=>{const r=view.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
 const toPhoto=([X,Y])=>{const P=place();return[(X-P.x)/P.w,(Y-P.y)/P.h]};
 const snapshot=names=>{history.push({maps:names.map(name=>({name,data:cx2(maps[name]).getImageData(0,0,maps[name].width,maps[name].height)}))});if(history.length>8)history.shift()};
@@ -508,9 +555,9 @@ view.onpointerdown=e=>{
   const tool=$('tool').value;if(tab!=='Retouche'||!tool||!art)return;
   if(tool==='fill'||tool==='fillall'){const[u,v]=toPhoto(p);recolors.push({u,v,color:$('pick').value,all:tool==='fillall'});history.push({recolor:true});later(recolor,0);return}
   clearTimeout(timer);view.setPointerCapture(e.pointerId);
-  const k=tool==='paint'?{map:'paint',style:$('pick').value}:tool==='erase'?{map:'erase',style:'#ff5566'}:tool==='sub'?{map:'fix',style:'rgb(255,0,80)'}:tool==='back'?{map:'fix',style:'rgb(0,0,255)'}
+  const k=tool==='paint'?{map:'paint',style:$('pick').value}:tool==='erase'?{map:'erase',style:'#ff5566'}:tool==='texte'?{map:'texte',style:'#ff5566'}:tool==='d1'?{map:'detail',style:'rgb(255,120,0)'}:tool==='d0'?{map:'detail',style:'rgb(0,120,255)'}:tool==='sub'?{map:'fix',style:'rgb(255,0,80)'}:tool==='back'?{map:'fix',style:'rgb(0,0,255)'}
     :tool==='m0'?{map:'all',style:'#000',clear:true}:{map:'mat',style:`rgb(${tool[1]*40},${tool[1]*40},${tool[1]*40})`};
-  const list=k.map==='all'?['mat','paint','erase','fix']:[k.map];snapshot(list);stroke={...k,list,last:p};
+  const list=k.map==='all'?CARTES:[k.map];snapshot(list);stroke={...k,list,last:p};
   view.onpointermove({clientX:e.clientX,clientY:e.clientY});
 };
 view.onpointermove=e=>{
@@ -518,9 +565,9 @@ view.onpointermove=e=>{
   if(drag&&sel){sel.x=(p[0]+drag.dx)/W;sel.y=(p[1]+drag.dy)/H;compose()}
   if(stroke){for(const m of stroke.list){stroke.map=m;dab(stroke.last,p)}stroke.last=p}
 };
-view.onpointerup=view.onpointercancel=()=>{drag=null;if(stroke){const heavy=stroke.list.some(m=>m==='erase'||m==='fix');stroke=null;later(heavy?build:recolor,250)}};
-$('undo').onclick=()=>{const h=history.pop();if(!h){msg('Rien à annuler.');return}if(h.recolor)recolors.pop();else for(const m of h.maps)cx2(maps[m.name]).putImageData(m.data,0,0);later(h.maps?.some(m=>m.name==='erase'||m.name==='fix')?build:recolor,0)};
-$('resetfix').onclick=()=>{if(!maps)return;for(const m of ['mat','paint','erase','fix'])cx2(maps[m]).clearRect(0,0,maps[m].width,maps[m].height);recolors=[];history=[];later(build,0)};
+view.onpointerup=view.onpointercancel=()=>{drag=null;if(stroke){const heavy=stroke.list.some(m=>LOURDES.includes(m));stroke=null;later(heavy?build:recolor,250)}};
+$('undo').onclick=()=>{const h=history.pop();if(!h){msg('Rien à annuler.');return}if(h.recolor)recolors.pop();else for(const m of h.maps)cx2(maps[m.name]).putImageData(m.data,0,0);later(h.maps?.some(m=>LOURDES.includes(m.name))?build:recolor,0)};
+$('resetfix').onclick=()=>{if(!maps)return;for(const m of CARTES)cx2(maps[m]).clearRect(0,0,maps[m].width,maps[m].height);recolors=[];history=[];later(build,0)};
 $('sea').onclick=()=>{if(!art)return;later(()=>{
   // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers
   const lum=art.lum,row=[];for(let y=0;y<H;y++){let s=0,n=0;for(let x=0;x<W;x+=6){s+=lum[y*W+x];n++}row.push(s/n)}
@@ -553,9 +600,9 @@ async function detect(img){
 $('file').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;let img;try{img=await loadImg(f)}catch{msg('Photo illisible : essayez un JPEG ou un PNG.');return}
   const k=Math.min(1,1400/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k);
-  maps={subject:null,fix:mk(w,h),mat:mk(w,h),paint:mk(w,h),erase:mk(w,h)};recolors=[];history=[];art=null;photo=img;
+  maps={subject:null,fix:mk(w,h),mat:mk(w,h),paint:mk(w,h),erase:mk(w,h),detail:mk(w,h),texte:mk(w,h)};recolors=[];history=[];art=null;photo=img;
   $('zoom').value=100;$('panx').value=0;$('pany').value=0;
-  {const w=640,h=Math.round(w*img.height/img.width),t=mk(w,h),x=cx2(t);x.drawImage(img,0,0,w,h);img.ciel=!!Ciel.reperer(x.getImageData(0,0,w,h).data,w,h).masque}
+  {const w=640,h=Math.round(w*img.height/img.width),t=mk(w,h),x=cx2(t);x.drawImage(img,0,0,w,h);const c=Ciel.reperer(x.getImageData(0,0,w,h).data,w,h).masque;img.ciel=c&&Array.from({length:w},(_,i)=>c[4*w+i])}
   formatAuto();sizeDoc();cadre=prolonge();graine=1+f.size%997; // chaque photo a son propre ciel
   msg('Détection du sujet… (un peu long la première fois)');await new Promise(r=>setTimeout(r,60));
   let fail='';try{maps.subject=await detect(img)}catch(err){engine=null;fail=String(err&&err.message||err).slice(0,100)}
@@ -564,7 +611,7 @@ $('file').onchange=async e=>{
 };
 
 /* ---------- mémoriser, enregistrer ---------- */
-const LOOK=['ciel','nuages','dessin','nsimp','ndet','ntrait','nfin','simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
+const LOOK=['ciel','nuages','dessin','ndetail','nsimp','ndet','ntrait','nfin','simp','det','detbg','outline','lines','fine','force','bg','bg1','bg2','ink','grain','frame','fw','fc'];
 $('store').onclick=()=>{try{localStorage.setItem('studio',JSON.stringify({theme,adj,v:Object.fromEntries(LOOK.map(i=>[i,$(i).value]))}));msg('Style mémorisé sur cet appareil.')}catch{msg('Mémorisation impossible ici.')}};
 $('recall').onclick=()=>{try{const d=JSON.parse(localStorage.getItem('studio'));if(!d){msg('Aucun style mémorisé.');return}for(const i in d.v)$(i).value=d.v[i];showDessin();Object.assign(adj,d.adj);theme=d.theme;for(const b of $('themes').children)b.setAttribute('aria-pressed',b.textContent===theme);showAdj();later(build,0)}catch{msg('Impossible de reprendre ce style.')}};
 async function send(c,name){const dl=await downloads,type=name.endsWith('png')?'image/png':'image/jpeg',blob=await new Promise(r=>c.toBlob(r,type,.94));
@@ -576,9 +623,9 @@ const full=()=>{const[a,b]=$('format').value.replace('r','').split('x').map(Numb
 async function impression(){
   const[a,b]=$('format').value.replace('r','').split('x').map(Number);if($('dessin').value!=='encre'||Math.max(a,b)<1800)return full();
   msg('Dessin en haute définition… (jusqu\'à une minute)');await new Promise(r=>setTimeout(r,60));
-  const garde={W,H,art,c:artCanvas};
+  const garde={W,H,art,c:artCanvas,sol:solCanvas};
   try{W*=2;H*=2;N=W*H;artCanvas=mk(W,H);build();return full()}
-  finally{({W,H,art}=garde);N=W*H;artCanvas=garde.c;compose()}}
+  finally{({W,H,art}=garde);N=W*H;artCanvas=garde.c;solCanvas=garde.sol;compose()}}
 $('save').onclick=async()=>{if(!art){msg('Choisissez d\'abord une photo.');return}$('save').disabled=true;
   try{await send(await impression(),$('format').value.endsWith('r')?'illustration.png':'illustration.jpg')}catch(e){msg('Enregistrement impossible : '+e.message)}finally{$('save').disabled=false}};
 $('sheet').onclick=()=>{if(!art){msg('Choisissez d\'abord une photo.');return}
