@@ -185,7 +185,7 @@ function dessiner(rgb,W,H,sub,o){
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
   z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5);
   const fidele=o.detail?detailler(brut,W,H,o,u):null,line=new Uint8Array(N);
-  if(o.trait){const ep=(.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
+  if(o.trait){const ep=(o.trait<1?.36:.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
     const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.9),t=new Float32Array(N);
     for(let p=0;p<N;p++)t[p]=Math.max(bord[p],gros[p]*.95,fin?fin[p]*.75:0);

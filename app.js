@@ -10,12 +10,13 @@ const NIVEAUX={
  'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7},
  'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7},
  'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7},
+ 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9},
  'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7}
 };
-const DEFAUT={...NIVEAUX['Très détaillé'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,
+const DEFAUT={...NIVEAUX['Très détaillé'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,
   bg:'photo',bg1:'#8cc4cd',bg2:'#f2e9c3',format:'3000x4000',formatChoisi:false,zoom:100,panx:0,pany:0,prolonger:true,frame:'0',fw:4,fc:'#2f6f73',derriere:false,items:[],recolors:[]};
 // ce qu'une nouvelle photo reprend de la précédente
-const HABITUDES=['detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','prolonger','frame','fw','fc','derriere'];
+const HABITUDES=['detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','prolonger','frame','fw','fc','derriere'];
 const garderCles=(o,cles)=>structuredClone(Object.fromEntries(cles.filter(k=>k in o).map(k=>[k,o[k]])));
 const habitudes=()=>{try{return JSON.parse(localStorage.getItem('studio-habitudes'))||{}}catch{return{}}};
 const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.ambiance])o.ambiance='Glaz';return o};
@@ -67,7 +68,7 @@ function poste(recevoir){ // un Web Worker, ou la page elle-même si le navigate
   return{envoyer(m,t){if(pret)w.postMessage(m,t);else file.push(sansWorker?m:[m,t])},tuer(){mort=true;w?.terminate()}}}
 
 const DESSIN=['detail','simple','teintes','trait','finesse'];
-function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
+function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,mer:e.mer,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
   recolors:e.recolors.map(r=>({x:(P.x+r.u*P.w)/W,y:(P.y+r.v*P.h)/H,color:r.color,all:r.all}))}}
 const cadrageCle=P=>[fiche.id,W,H,P.x,P.y,P.w,P.haut].join();
 const cleDessin=(P=place())=>[cadrageCle(P),...DESSIN.map(k=>e[k]),...['rempli','texte','fix','detail','paint'].map(k=>masques[k]?.v||0)].join();
@@ -103,7 +104,7 @@ const vues={},cartes={}; // image réduite de chaque ambiance, avec les réglage
 let clePetites='';
 for(const n in AMBIANCES){const b=document.createElement('button'),c=mk(60,80);b.append(c,n);b.dataset.a=n;b.onclick=()=>choisirAmbiance(n);$('ambiances').append(b)}
 function choisirAmbiance(n){if(n===e.ambiance)return;noter('ambiance');e.ambiance=n;montrer();demander()}
-const cleCouleur=()=>fait+JSON.stringify([e.force,e.adj,e.ciel,e.nuages,e.oiseaux,e.graine,e.encre,e.bg!=='photo',e.recolors,masques.mat?.v]);
+const cleCouleur=()=>fait+JSON.stringify([e.force,e.adj,e.ciel,e.nuages,e.oiseaux,e.graine,e.mer,e.encre,e.bg!=='photo',e.recolors,masques.mat?.v]);
 function petite(c,v,l){const h=Math.round(l*H/W);if(c.width!==l||c.height!==h){c.width=l;c.height=h}composer(c.getContext('2d'),l,h,v,e,fichiers)}
 function poserPetites(){for(const b of $('ambiances').children)if(vues[b.dataset.a])petite(b.firstChild,vues[b.dataset.a],W>H?160:126)}
 function vignettes(){

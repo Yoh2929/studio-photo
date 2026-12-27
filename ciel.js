@@ -27,13 +27,24 @@ function reperer(rgb,W,H){
   for(const hor of hors)if(hor){let{x0,x1}=hor;const v=x=>saut(x,Math.round(hor.y+hor.d*x/w));while(x0>0&&v(x0-1)>.5)x0--;while(x1<w-1&&v(x1+1)>.5)x1++;
     if(x0<w*.05)x0=0;if(x1>w*.95)x1=w-1;
     for(let x=x0;x<=x1;x++){const Y=Math.round(hor.y+hor.d*x/w);mur[Y*w+x]=1;if(Y+1<h)mur[(Y+1)*w+x]=1}}
-  // le ciel est ce qui touche le haut de l'image sans franchir de bord franc vers plus sombre
+  // le ciel est ce qui touche le haut de l'image sans franchir de bord franc vers plus sombre, ni vers plus chaud sans être plus clair (un mur ; un nuage, lui, est plus clair)
   const m=new Uint8Array(n),pile=[];let haut=0;
   for(let x=0;x<w;x++)if(possible[x]){m[x]=1;pile.push(x);haut++}
-  while(pile.length){const p=pile.pop(),x=p%w;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w]){if(q<0||q>=n||m[q]||mur[q]||!possible[q]||l2[p]-l2[q]>7)continue;m[q]=1;pile.push(q)}}
+  const mural=(p,q)=>{const u=q-4*(q-p);return u>=0&&u<n&&m[u]&&b2[q]-b2[u]>3.5&&l2[q]<l2[u]+5};
+  while(pile.length){const p=pile.pop(),x=p%w;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w]){if(q<0||q>=n||m[q]||mur[q]||!possible[q]||l2[p]-l2[q]>7||mural(p,q))continue;m[q]=1;pile.push(q)}}
   // rebouche les petits trous (nuage sombre, grain), garde les vrais objets
   const vu=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(m[s0]||vu[s0])continue;const t=[s0];vu[s0]=1;let bord=false,sombre=0;for(let i=0;i<t.length;i++){const p=t[i],x=p%w;if(l2[p]<seuil-4)sombre++;if(p>=n-w)bord=true;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&!m[q]&&!vu[q]){vu[q]=1;t.push(q)}}
     if(!bord&&t.length<n*.02&&sombre<t.length*.2)for(const p of t)m[p]=1}
+  // un mur clair n'est pas du ciel : on rend les zones plus chaudes et pas plus claires que le ciel de leur rangée, si leur bord est franc
+  const med=(f,y)=>{const v=[];for(let x=0;x<w;x++)if(m[y*w+x])v.push(f[y*w+x]);v.sort((a,b)=>a-b);return v.length?v[v.length*.35|0]:null},suspect=new Uint8Array(n);
+  for(let y=0;y<h;y++){const mb=med(b2,y),ml=med(l2,y);if(mb===null)continue;for(let x=0;x<w;x++){const p=y*w+x;if(m[p]&&b2[p]>mb+3.5&&l2[p]<ml+6)suspect[p]=1}}
+  const fait=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(!suspect[s0]||fait[s0])continue;const t=[s0];fait[s0]=1;let franc=0,bc=0,mur2=0;
+    for(let i=0;i<t.length;i++){const p=t[i],x=p%w;for(const[q,u]of[[x?p-1:-1,x>3?p-4:-1],[x<w-1?p+1:-1,x<w-4?p+4:-1],[p-w,p-4*w],[p+w,p+4*w]]){if(q<0||q>=n)continue;if(suspect[q]){if(!fait[q]){fait[q]=1;t.push(q)}}else if(!m[q])mur2++;else{bc++;if(u>=0&&u<n)franc+=Math.hypot(a2[p]-a2[u],b2[p]-b2[u])}}}
+    if(mur2>(mur2+bc)*.25&&(!bc||franc/bc>4))for(const p of t)m[p]=0}
+  // un îlot qui ne tient plus au haut de l'image reste du ciel seulement s'il en a la couleur
+  const ilot=(s0,vu)=>{const t=[s0];vu[s0]=1;for(let i=0;i<t.length;i++){const p=t[i],x=p%w;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&m[q]&&!vu[q]){vu[q]=1;t.push(q)}}return t};
+  const lie=new Uint8Array(n);for(let x=0;x<w;x++)if(m[x]&&!lie[x])ilot(x,lie);
+  for(let s0=w;s0<n;s0++)if(m[s0]&&!lie[s0]){const t=ilot(s0,lie),b=t.reduce((v,p)=>v+b2[p],0)/t.length,ref=med(b2,Math.min(s0/w|0,h-1));if(b>-3||ref!==null&&b>ref+3)for(const p of t)m[p]=0}
   let aire=0,couleur=0,bleu=0;for(let p=0;p<n;p++)if(m[p]){aire++;couleur+=Math.hypot(a2[p],b2[p]);if(b2[p]<-1.5)bleu++}
   const info={aire:aire/n,haut:haut/w,couleur:couleur/(aire||1),bleu:bleu/(aire||1),hors};
   if(aire<n*.06||haut<w*.4||bleu<aire*.3)return{masque:null,info};
@@ -43,9 +54,28 @@ function reperer(rgb,W,H){
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x,q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0);
     if(dens[q]>.99){out[p]=1;continue}if(dens[q]<.01)continue;
     const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]),d=F=>(k[0]-F[0][q])**2+2*(k[1]-F[1][q])**2+2*(k[2]-F[2][q])**2;out[p]=d(C)<d(T)?1:0}
+  // mâts, drapeaux, fils : ce qui se détache net du ciel et tient à un objet reste
+  const e=Math.max(2,Math.round(W/210)),cand=new Uint8Array(N),fil=new Uint8Array(N),LL=new Float32Array(N),BB=new Float32Array(N);
+  for(let p=0;p<N;p++)if(out[p]){const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]);LL[p]=k[0];BB[p]=k[1]+k[2]}
+  const rang=[];for(let y=0;y<h;y++){const a=med(a2,y),b=med(b2,y);rang.push(a===null?999:a+b)}
+  for(let y=0;y<H;y++)for(let x=e;x<W-e;x++){const p=y*W+x;if(!out[p])continue;const q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0),g=p-e,d=p+e;
+    const mince=fil[p]=out[g]&&out[d]&&Math.abs(LL[g]-LL[d])<4&&Math.abs(BB[g]-BB[d])<4&&(Math.abs(LL[p]-(LL[g]+LL[d])/2)>9||BB[p]-(BB[g]+BB[d])/2>7);
+    const f=x-3*e,j=x+3*e,drapeau=f>=0&&j<W&&out[p-3*e]&&out[p+3*e]&&Math.abs(LL[p-3*e]-LL[p+3*e])<4&&LL[p]-(LL[p-3*e]+LL[p+3*e])/2>9;
+    if(mince||drapeau||C[0][q]>-900&&(LL[p]<C[0][q]-13||BB[p]>Math.min(C[1][q]+C[2][q],rang[q/w|0])+(m[q]?6.5:4)&&LL[p]<C[0][q]+(m[q]?10:14)))cand[p]=1}
+  // un objet est petit et net ; un nuage est large ou fondu
+  const vus=new Uint8Array(N);for(let s0=0;s0<N;s0++){if(!cand[s0]||vus[s0])continue;const t=[s0];vus[s0]=1;let bc=0,franc=0,fins=0,plein=0;
+    for(let i=0;i<t.length;i++){const p=t[i],x=p%W;fins+=fil[p];if(cand[p-3]&&cand[p+3]&&cand[p-3*W]&&cand[p+3*W])plein++;for(const[q,u]of[[x?p-1:-1,x>=e?p-e:-1],[x<W-1?p+1:-1,x<W-e?p+e:-1],[p-W,p-e*W],[p+W,p+e*W]]){if(q<0||q>=N)continue;if(cand[q]){if(!vus[q]){vus[q]=1;t.push(q)}}else if(out[q]&&u>=0&&u<N&&out[u]){bc++;franc+=Math.abs(LL[p]-LL[u])+Math.abs(BB[p]-BB[u])}}}
+    if(t.length>N*.006||!fins&&t.length<16*(W/1050)**2||bc&&franc/bc<7||!plein&&fins<t.length*.3)for(const p of t)cand[p]=0}
+  const tas=[],pris=new Uint8Array(N),g=5;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(!out[p]&&(y&&out[p-W]||x&&out[p-1]||x<W-1&&out[p+1])){pris[p]=1;tas.push(p)}}
+  while(tas.length){const p=tas.pop(),x=p%W,y=p/W|0;for(let j=-g;j<=g;j++)for(let i=-g;i<=g;i++){const X=x+i,Y=y+j,q=Y*W+X;if(X>=0&&Y>=0&&X<W&&Y<H&&cand[q]&&!pris[q]){pris[q]=1;tas.push(q)}}}
+  const objet=new Uint8Array(N);for(let p=0;p<N;p++)if(pris[p]&&cand[p]){out[p]=0;objet[p]=fil[p]?2:1}
   // le ciel passe un peu sous le trait de contour : pas de liseré clair entre les deux
-  const lis=Moteur.flou(Float32Array.from(out),W,H,2.2*Math.max(W,H)/1400);for(let p=0;p<N;p++)out[p]=lis[p]>.2?1:0;
-  return{masque:out,info}}
+  for(let y=0;y<H;y++)for(let x=e;x<W-e;x++){const p=y*W+x;if(!out[p]&&!objet[p]&&out[p-e]&&out[p+e])objet[p]=2} // rien de fin ne s'efface
+  // les petites coupures d'un mât ou d'un drapeau pâle se referment
+  const trou=Math.round(9*W/1050),fermer=(p,pas,n)=>{let der=-99;for(let i=0;i<n;i++,p+=pas){if(!objet[p])continue;if(i-der>1&&i-der<=(pas>1?trou:trou>>1))for(let j=1;j<i-der;j++){const q=p-j*pas;if(out[q]){out[q]=0;objet[q]=pas>1&&objet[p]===2?2:1}}der=i}};
+  for(let x=0;x<W;x++)fermer(x,W,H);for(let y=0;y<H;y++)fermer(y*W,1,W);
+  const lis=Moteur.flou(Float32Array.from(out),W,H,2.2*Math.max(W,H)/1400);for(let p=0;p<N;p++)out[p]=lis[p]>.2&&!objet[p]?1:0;
+  return{masque:out,objet,info}}
 
 /* ---------- peindre ---------- */
 const CIELS={
