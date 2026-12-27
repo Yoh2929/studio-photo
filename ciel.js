@@ -47,7 +47,9 @@ function reperer(rgb,W,H){
   for(let s0=w;s0<n;s0++)if(m[s0]&&!lie[s0]){const t=ilot(s0,lie),b=t.reduce((v,p)=>v+b2[p],0)/t.length,ref=med(b2,Math.min(s0/w|0,h-1));if(b>-3||ref!==null&&b>ref+3)for(const p of t)m[p]=0}
   let aire=0,couleur=0,bleu=0;for(let p=0;p<n;p++)if(m[p]){aire++;couleur+=Math.hypot(a2[p],b2[p]);if(b2[p]<-1.5)bleu++}
   const info={aire:aire/n,haut:haut/w,couleur:couleur/(aire||1),bleu:bleu/(aire||1),hors};
-  if(aire<n*.06||haut<w*.4||bleu<aire*.3)return{masque:null,info};
+  // ciel de brume ou de couchant, à peine teinté : il occupe tout le haut de l'image et reste un rien froid, là où un mur gris est neutre ou chaud
+  let froid=0;for(let p=0;p<n;p++)if(m[p]&&b2[p]<-.3)froid++;const pale=haut>w*.95&&aire>n*.25&&froid>aire*.2;
+  if(aire<n*.06||haut<w*.4||bleu<aire*.3&&!pale)return{masque:null,info};
   // bord précis : dans une bande étroite, chaque pixel rejoint le côté dont il a la couleur
   const N=W*H,out=new Uint8Array(N),moy=(f,k)=>{const a=new Float32Array(n),c=new Float32Array(n);for(let p=0;p<n;p++)if(m[p]===k){a[p]=f[p];c[p]=1}const u=Moteur.flou(a,w,h,5),v=Moteur.flou(c,w,h,5);return u.map((q,p)=>v[p]>.001?q/v[p]:-999)};
   const C=[moy(L,1),moy(A,1),moy(B,1)],T=[moy(L,0),moy(A,0),moy(B,0)],dens=Moteur.flou(Float32Array.from(m),w,h,2,1);
@@ -69,6 +71,10 @@ function reperer(rgb,W,H){
   const tas=[],pris=new Uint8Array(N),g=5;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(!out[p]&&(y&&out[p-W]||x&&out[p-1]||x<W-1&&out[p+1])){pris[p]=1;tas.push(p)}}
   while(tas.length){const p=tas.pop(),x=p%W,y=p/W|0;for(let j=-g;j<=g;j++)for(let i=-g;i<=g;i++){const X=x+i,Y=y+j,q=Y*W+X;if(X>=0&&Y>=0&&X<W&&Y<H&&cand[q]&&!pris[q]){pris[q]=1;tas.push(q)}}}
   const objet=new Uint8Array(N);for(let p=0;p<N;p++)if(pris[p]&&cand[p]){out[p]=0;objet[p]=fil[p]?2:1}
+  // les éclats de ciel coincés contre un objet (entre les barreaux, le long d'un mur sombre) rejoignent le ciel s'ils en ont exactement la couleur
+  let front=[];for(let p=W;p<N-W;p++)if(out[p]&&!(out[p-1]&&out[p+1]&&out[p-W]&&out[p+W]))front.push(p);
+  for(let t=0;t<12*W/1050&&front.length;t++){const suite=[];for(const p of front){const x=p%W;for(const r of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W]){if(r<0||r>=N||out[r]||objet[r]===2)continue;
+      const q=Math.min(h-1,(r/W|0)/s|0)*w+Math.min(w-1,(r%W)/s|0),o=r*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]);if(C[0][q]<-900||(k[0]-C[0][q])**2/2+2*(k[1]-C[1][q])**2+2*(k[2]-C[2][q])**2>14)continue;out[r]=1;objet[r]=0;suite.push(r)}}front=suite}
   // le ciel passe un peu sous le trait de contour : pas de liseré clair entre les deux
   for(let y=0;y<H;y++)for(let x=e;x<W-e;x++){const p=y*W+x;if(!out[p]&&!objet[p]&&out[p-e]&&out[p+e])objet[p]=2} // rien de fin ne s'efface
   // les petites coupures d'un mât ou d'un drapeau pâle se referment

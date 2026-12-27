@@ -37,13 +37,13 @@ function flou(a,W,H,r,n=2){ // flou moyen, n passages
   return s}
 
 /* ---------- 1. teintes ---------- */
-function teintes(rgb,W,H){
+function teintes(rgb,W,H,sobre){ // sobre : une photo sans vrai blanc n'en reçoit pas, ses pierres claires gardent leur relief
   const N=W*H,L=new Float32Array(N),A=new Float32Array(N),B=new Float32Array(N),h=new Uint32Array(101);
   for(let p=0,o=0;p<N;p++,o+=4){const c=versOk(rgb[o],rgb[o+1],rgb[o+2]);L[p]=c[0];A[p]=c[1];B[p]=c[2];h[borne(c[0],0,100)|0]++}
   const pct=f=>{let s=0;for(let i=0;i<101;i++){s+=h[i];if(s>=f*N)return i}return 100};
   // étale doucement la lumière, jamais au point de dénaturer une photo claire ou brumeuse
-  const lo=Math.min(38,pct(.01)),hi=Math.max(75,pct(.99)),k=Math.min(1.35,(97-20)/(hi-lo));
-  for(let p=0;p<N;p++)L[p]=borne(97-(hi-L[p])*k,0,100);
+  const lo=Math.min(38,pct(.01)),hi=Math.max(75,pct(.99)),haut=sobre?Math.min(97,hi+5):97,k=Math.min(1.35,(haut-20)/(hi-lo));
+  for(let p=0;p<N;p++)L[p]=borne(haut-(hi-L[p])*k,0,100);
   return[L,A,B]}
 
 /* ---------- 2. courant ---------- */
@@ -202,20 +202,29 @@ function silhouette(c,sub,e,poids,W,H,u){
   for(let y=Math.ceil(D)+1;y<H-D-1;y++)for(let x=Math.ceil(D)+1;x<W-D-1;x++){const p=y*W+x;if((f[p]>.5)===(f[p+1]>.5)&&(f[p]>.5)===(f[p+W]>.5))continue;
     const gx=f[p+2]-f[p-2],gy=f[p+2*W]-f[p-2*W],n=Math.hypot(gx,gy)||1,o=Math.round(gx/n*D)+Math.round(gy/n*D)*W,d=Math.hypot(L[p+o]-L[p-o],1.6*(A[p+o]-A[p-o]),1.6*(B[p+o]-B[p-o]));if(d>4.5&&deja[p]<.06)ok[p]=1}
   for(let p=W;p<N-W;p++)if(ok[p])for(const q of[p,p+1,p+W]){e[q]=1;poids[q]=.75}}
-function plumer(brut,lisse,z,W,H,o,u,garde,sub){
+function plumer(brut,lisse,z,W,H,o,u,garde,sub,carte,g,photo){
   const N=W*H,fl=courant(brut,W,H,u),s=lisser(brut,W,H,fl,1.8*u,4,1),e=encrer(s[0],W,H,fl,.75*u,o.finesse);
   const petite=o.petite,force=flou(fl.force,W,H,2*u),poids=new Float32Array(N),tri=[];for(let p=0;p<N;p+=61)if(force[p]>.6)tri.push(force[p]);tri.sort((a,b)=>a-b);
   const f0=Math.max(1,Math.min(3.4-o.precis*.2,(tri[tri.length*.6|0]||9)*(.9-o.precis*.04))); // une photo douce (brume, contre-jour) a droit à ses traits aussi
   const b=contours(lisse,z,W,H,courant(lisse,W,H,2*u),.8*u,(14-o.precis*.5)*Math.min(1,.25+.75*f0/(3.4-o.precis*.2)),petite?Math.min(9,o.loupe*1.4):0);
   for(let p=0;p<N;p++){e[p]=force[p]<f0?(petite?b[p]:0):Math.max(e[p],b[p]);poids[p]=borne((force[p]-f0)/(5*f0/(3.4-o.precis*.2)),petite&&b[p]>.6?.5:0,1)}
+  if(carte){const m=Touche.masses(photo,W,H,g,flou);for(let p=0;p<N;p++)e[p]*=1-carte[p]*(1-m[p]);
+    Touche.branches(photo[0],W,H,g,carte,flou,(p,v)=>{if(v>e[p])e[p]=v;poids[p]=Math.max(poids[p],v*.8)})}
   if(garde)silhouette(brut,sub,e,poids,W,H,u);
   return Plume.tracer(e,W,H,{poids,garde,tri:o.tri,u,mini:(32-o.precis*2)*u,ecart:7*u,lisse:1.4*u,bas:.35,haut:.8})}
+
+function enMasses(c,W,H,t){ // de grandes formes n'ont pas besoin de la pleine taille : on les cherche à celle de l'aperçu, puis on agrandit
+  const k=Math.max(1,t),w=Math.ceil(W/k),h=Math.ceil(H/k),n=w*h,s=t/k,m=c.map(v=>{const f=flou(v,W,H,2.5*t);if(k===1)return f;const o=new Float32Array(n);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)o[y*w+x]=f[Math.min(H-1,(y+.5)*k|0)*W+Math.min(W-1,(x+.5)*k|0)];return o});
+  let g=lisser(m,w,h,courant(m,w,h,6*s),Math.min(31,11*s),13,2);g=trancher(g,w,h,3*s,Math.round(8*s),new Float32Array(n));if(k===1)return g;
+  return g.map(v=>{const o=new Float32Array(W*H);for(let y=0;y<H;y++){const b=borne((y+.5)/k-.5,0,h-1),j=Math.min(h-2,b|0),e=b-j;for(let x=0;x<W;x++){const a=borne((x+.5)/k-.5,0,w-1),i=Math.min(w-2,a|0),d=a-i,p=j*w+i;
+    o[y*W+x]=(v[p]*(1-d)+v[p+1]*d)*(1-e)+(v[p+w]*(1-d)+v[p+w+1]*d)*e}}return o})}
 
 // o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité), detail (null ou carte 0-1 : part du dessin fidèle en chaque point)
 function dessiner(rgb,W,H,sub,o){
   // à la plume, un fichier deux fois plus grand montre des détails plus fins au lieu des mêmes en plus gros
   const N=W*H,t0=Math.max(W,H)/1400,u=o.plume&&t0>1?Math.max(t0**.35,Math.min(t0,(o.loupe||1)*.8)):t0; // ... tant que la photo a vraiment ces détails
-  let brut=teintes(rgb,W,H);
+  let brut=teintes(rgb,W,H,o.touches);
   // photo trop petite, donc agrandie : ses bords étalés sont resserrés avant de dessiner
   o.petite=o.plume&&o.loupe/Math.max(1,t0)>1.6;
   if(o.petite){const k=Math.min(12,o.loupe);brut=trancher(brut,W,H,Math.max(1,k*.45),Math.round(k*1.6),new Float32Array(N))}
@@ -225,10 +234,17 @@ function dessiner(rgb,W,H,sub,o){
   const net=flou(ecart,W,H,9*u);for(let p=0;p<N;p++)net[p]=borne((net[p]-1)/3,0,1);
   lisse=trancher(lisse,W,H,(1+o.simple*.35)*u,Math.round((3+o.simple*1.4)*u),net);
   lisse=lisser(lisse,W,H,courant(lisse,W,H,2*u),3+o.simple*.5*u,4+o.simple,1);
+  // feuillages et mousses : des touches de pinceau, sauf là où l'on a demandé de garder la photo au plus près
+  const carte=o.plume&&o.touches?Touche.reperer(brut,W,H,t0,flou):null;if(carte&&o.voulu)for(let p=0;p<N;p++)if(o.voulu[p]===1)carte[p]=0;
+  const garde=o.plume&&o.tri?importance(brut,sub,o.voulu,W,H,u):null;let touches=null,encre=brut;
+  if(carte&&carte.some(v=>v>.5)){ // dessous, de grandes masses franches ; dessus, les touches
+    const g=enMasses(brut,W,H,t0);
+    touches=Touche.poser(brut,g,W,H,t0,carte,garde,o.tri,flou);
+    encre=brut.map((v,i)=>v.map((x,p)=>x+(g[i][p]-x)*carte[p])); // l'encre suit le bord des masses, plus le grain de la mousse
+    for(let i=0;i<3;i++)for(let p=0;p<N;p++)lisse[i][p]+=(g[i][p]-lisse[i][p])*carte[p]}
   const pal=palette(lisse,N,sub,o.teintes),k=pal.length;
   let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
-  const garde=o.plume&&o.tri?importance(brut,sub,o.voulu,W,H,u):null;
   if(garde)z=miettes(z,W,H,pal,aire*9,garde,o.tri);
   z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5,garde,o.tri);
   const fidele=o.detail||o.plume&&o.precis?detailler(brut,W,H,o.plume?{...o,trait:0}:o,u):null,line=new Uint8Array(N);
@@ -246,7 +262,7 @@ function dessiner(rgb,W,H,sub,o){
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
     const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  let traits=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(o.trait)traits=plumer(brut,lisse,z,W,H,o,u,garde,sub)}
-  return{traits,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
-return{dessiner,flou,versOk}
+  let traits=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut)}
+  return{traits,touches,nature:carte?carte.nature:0,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
+return{dessiner,flou,versOk,calme}
 })();

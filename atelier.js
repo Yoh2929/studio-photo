@@ -5,7 +5,7 @@
      {type:'couleur', couleur, reduire}   même dessin, autres couleurs (vignettes et comparaison)
      {type:'mer'}                         propose ciel, mer, sable et rochers
    Le dessin (formes, traits) ne dépend jamais de l'ambiance : en changer ne touche que les couleurs. */
-if(typeof document==='undefined')importScripts('moteur.js','ciel.js','mer.js','plume.js');
+if(typeof document==='undefined')importScripts('moteur.js','ciel.js','mer.js','plume.js','touche.js');
 const Atelier=(()=>{
 const toile=(w,h)=>{if(typeof OffscreenCanvas!=='undefined')return new OffscreenCanvas(w,h);const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const cx2=c=>c.getContext('2d',{willReadFrequently:true}),livrer=c=>c.transferToImageBitmap?c.transferToImageBitmap():c;
@@ -65,11 +65,14 @@ function dessiner(o,haut,ciel){
   const brut=new Uint8Array(N),fix=L.fix,suj=L.sujet;
   for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):suj&&suj[p*4]>110?1:0;
   const sub=etiqueter(brut,3);
-  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,plume:o.plume,tri:o.tri||0,loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
+  art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,plume:o.plume,tri:o.tri||0,touches:!!o.touches,loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
   art.net=o.plume;
   if(art.traits){const g=Math.max(W,H)/1400,x=cx2(toile(W,H));x.strokeStyle='#000';Plume.dessiner(x,art.traits,1,(.75+o.trait*.65)*g);const a=x.getImageData(0,0,W,H).data,d=art.detail;for(let p=0;p<N;p++)art.line[p]=a[p*4+3]*(d?1-d[p]*.92:1);art.traits=null}
+  if(art.touches&&art.touches.length&&art.fin){const x=cx2(toile(W,H));Touche.peindre(x,art.touches,Moteur.calme);const a=x.getImageData(0,0,W,H).data,f=art.fin,D=art.detail; // les touches se posent par-dessus le dessin, sous le trait
+    for(let p=0;p<N;p++){const k=a[p*4+3]/255;if(!k)continue;const d=D[p]*(1-k),t=k+d;for(let i=0;i<3;i++)f[p*3+i]=(a[p*4+i]*k+f[p*3+i]*d)/t;D[p]=t}}
+  art.touches=null;
   const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=lumi(rgb,p*4);
-  const v=art.pal.map(c=>lumi(c,0));art.lum=lum;art.tone=flou(lum,5,2);art.range=[Math.min(...v),Math.max(...v)];
+  const v=art.pal.map(c=>lumi(c,0));art.lum=lum;art.tone=flou(lum,5,2);art.range=[Math.min(...v),Math.max(o.touches?236:0,...v)];
   // ciel et mer sont repérés à la taille de l'aperçu : le fichier téléchargé montre exactement ce qu'on a vu
   const r=ramener(rgb,1400),c=ciel?Ciel.reperer(r.rgb,r.w,r.h):null,eau=Mer.reperer(r.rgb,r.w,r.h,c&&c.masque);
   art.ciel=c&&c.masque&&agrandir(c.masque,r);
@@ -83,7 +86,7 @@ function tourner([r,g,b],deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a
   return[r*(c+k)+g*(k-q)+b*(k+q),r*(k+q)+g*(c+k)+b*(k-q),r*(k-q)+g*(k+q)+b*(c+k)]}
 // Couleurs d'affiche imprimée : ombres claires, gris réchauffés, verts jaunis, bleus tirés vers la teinte de mer
 function adoucir([r,g,b],l,range,mer){
-  const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1))),n=art.net?108+141*Math.pow(u,.95):110+137*Math.pow(u,.75);
+  const u=Math.max(0,Math.min(1,(l-range[0])/(range[1]-range[0]||1))),n=art.net?108-34*(art.nature||0)+(141+34*(art.nature||0))*Math.pow(u,.95):110+137*Math.pow(u,.75);
   let o=[r-l,g-l,b-l].map(v=>v*.72);const bleu=Math.max(0,Math.min(.85,(b-r-4)/45)),vert=Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-2)/25));
   const lm=lumi(mer,0),m=mer.map(v=>v-lm);
   o=o.map((v,k)=>v+(m[k]*(1.1-.35*u)-v)*bleu+vert*[4,4,-9][k]+bleu*12+(1-bleu)*(art.net?[9,1,-11]:[5,0,-11])[k]);
@@ -173,7 +176,7 @@ function reduire(k,avecDessin){const w=Math.ceil(W/k),h=Math.ceil(H/k),l={},a=ar
   for(const n in L)if(L[n]&&(!avecDessin||n==='mat'||n==='paint'))l[n]=n==='rgb'?moyenner(L[n],4,k,w,h,Uint8ClampedArray):piquer(L[n],4,k,w,h);
   if(!avecDessin)return{W:w,H:h,L:l,art:null};
   const p=(x,n=1)=>x&&piquer(x,n,k,w,h),m=(x,n,T)=>x&&moyenner(x,n,k,w,h,T);
-  return{W:w,H:h,L:l,art:{net:a.net,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
+  return{W:w,H:h,L:l,art:{net:a.net,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
 
 /* ---------- propositions de bord de mer ---------- */
 function mer(){ // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers
