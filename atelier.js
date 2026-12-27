@@ -49,12 +49,11 @@ function carteDetail(base){ // réglage général, corrigé par les pinceaux « 
 
 /* ---------- dessiner ---------- */
 function dessiner(o,haut,ciel){
-  const rgb=new Uint8ClampedArray(L.rgb),trou=new Uint8Array(N);let trous=0;
-  if(L.erase)for(let p=0;p<N;p++)if(L.erase[p*4+3]>128){trou[p]=1;trous++}
-  if(trous)reboucher(rgb,trou);
+  const rgb=new Uint8ClampedArray(L.rgb);
   if(L.texte)effacerTexte(rgb,L.texte);
+  if(L.paint)for(let p=0;p<N;p++)if(L.paint[p*4+3]>128)for(let k=0;k<3;k++)rgb[p*4+k]=L.paint[p*4+k]; // peint avant le dessin : rien de ce qui est dessous ne peut réapparaître
   const brut=new Uint8Array(N),fix=L.fix,suj=L.sujet;
-  for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):trou[p]?0:suj&&suj[p*4]>110?1:0;
+  for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):suj&&suj[p*4]>110?1:0;
   const sub=etiqueter(brut,3);
   art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,detail:carteDetail(o.detail/10)})};
   const lum=new Float32Array(N);for(let p=0;p<N;p++)lum[p]=lumi(rgb,p*4);

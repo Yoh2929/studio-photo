@@ -31,6 +31,7 @@
     <div id="rond" hidden></div>
     <div id="accueil"><canvas id="decor" aria-hidden="true"></canvas><div><h1>Glissez vos photos ici</h1><p>Paysage, plat, animal, scène de rue : chacune devient une affiche.</p><label class="fort bouton">Choisir des photos<input type="file" id="fichiers2" accept="image/*" multiple></label></div></div>
     <div id="outils"><button id="origine" title="Garder appuyé pour voir la photo">Voir la photo</button><button id="agrandir">Agrandir</button></div>
+    <div id="choisi" hidden><button class="fort" id="effacer">Effacer la sélection</button><button id="deselection">Recommencer</button></div>
     <div id="etat" role="status" hidden><i></i><span></span></div>
   </div>
   <div id="ambiances" role="group" aria-label="Ambiances"></div>
@@ -79,18 +80,21 @@
 </section>
 
 <section data-onglet="Retouche" hidden>
-  <p class="note" id="aide">Choisissez un outil, puis peignez sur l'image.</p>
-  <h2>Détails et écritures</h2>
-  <div class="grille deux"><button data-outil="texte">Effacer une écriture</button><button data-outil="erase">Effacer un objet</button><button data-outil="d1">Garder les détails</button><button data-outil="d0">Simplifier ici</button></div>
+  <p class="note" id="aide">Choisissez un outil, puis passez sur l'image.</p>
   <label>Taille du pinceau<input type="range" id="pinceau" min="1" max="15" value="4"></label>
-  <h2>Couleur</h2>
+  <h2>Effacer</h2>
+  <div class="grille deux"><button data-outil="lasso">Entourer un objet</button><button data-outil="erase">Au pinceau</button><button data-outil="texte">Une écriture</button><button data-outil="m0">Remettre la photo</button></div>
+  <h2>Peindre</h2>
   <div class="ligne"><span>Ma couleur</span><input type="color" id="macouleur" value="#e8793a" aria-label="Ma couleur"></div>
-  <div class="grille deux"><button data-outil="fill">Recolorer une forme</button><button data-outil="fillall">Recolorer partout</button><button data-outil="paint">Peindre</button><button data-outil="m0">Gomme</button></div>
-  <h2>Corriger le sujet et le ciel</h2>
-  <div class="grille deux"><button data-outil="sub">Ajouter au sujet</button><button data-outil="back">Retirer du sujet</button><button data-outil="m1">Ajouter au ciel</button><button data-outil="m6">Retirer du ciel</button></div>
-  <h2>Remplacer une zone</h2>
-  <div class="grille deux"><button data-outil="m2">Mer</button><button data-outil="m3">Rochers</button><button data-outil="m4">Sable</button><button data-outil="m5">Herbe</button></div>
-  <div class="ligne"><button id="mer">Bord de mer automatique</button><button id="sansretouche">Retirer toutes les retouches</button></div>
+  <div class="grille deux"><button data-outil="paint">Peindre par-dessus</button><button id="rester" aria-pressed="true">Rester dans la forme</button><button data-outil="fill">Recolorer une forme</button><button data-outil="fillall">Recolorer partout</button></div>
+  <h2>Niveau de détail</h2>
+  <div class="grille deux"><button data-outil="d1">Garder les détails</button><button data-outil="d0">Simplifier ici</button></div>
+  <details><summary>Matières, ciel et sujet</summary>
+  <p class="note">Ces outils n'effacent rien. Ils disent au studio où sont le ciel et le sujet, ou remplacent une zone par une matière dessinée.</p>
+  <div class="grille deux"><button data-outil="m2">Mer</button><button data-outil="m3">Rochers</button><button data-outil="m4">Sable</button><button data-outil="m5">Herbe</button><button data-outil="m1">Ceci est du ciel</button><button data-outil="m6">Pas du ciel</button><button data-outil="sub">Ceci est le sujet</button><button data-outil="back">Ceci est le fond</button></div>
+  <button id="mer">Bord de mer automatique</button>
+  </details>
+  <button id="sansretouche">Retirer toutes les retouches</button>
 </section>
 
 <section data-onglet="Texte" hidden>

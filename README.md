@@ -8,6 +8,7 @@ rendu.js : ambiances, textes, decors, cadres, composition finale.
 atelier.js : le calcul lourd, dans un Web Worker (ou dans la page si le navigateur les refuse).
 biblio.js : la bibliotheque, gardee dans le navigateur (IndexedDB).
 sujet.js : detection du sujet.
+gomme.js et gomme-modele.js : gomme intelligente. Reseau MI-GAN (Picsart AI Research, licence MIT), poids recuperes dans le paquet npm migan-onnx 1.0.0 puis compresses en 8 bits.
 
 Ajouter une ambiance : une ligne dans AMBIANCES (rendu.js), des couleurs seulement.
 Ajouter un reglage : une valeur dans DEFAUT (app.js) et un controle data-c="nom" dans index.html.

@@ -23,7 +23,7 @@ const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.am
 let e=completer(habitudes()),fiche=null,photo=null,centre=[.5,.5],W=1050,H=1400;
 let masques={};              // nom -> canvas, jamais modifié en place : l'historique garde les anciens
 let fichiers={},vue=null,sel=null,outil='',onglet='Dessin',cible='all',pretADessiner=false;
-const boites={},view=$('view'),vx=view.getContext('2d'),MASQUES=['erase','texte','fix','detail','mat','paint'];
+const boites={},view=$('view'),vx=view.getContext('2d'),MASQUES=['rempli','texte','fix','detail','mat','paint']; // rempli : ce que la gomme a reconstitué, posé sur la photo
 
 /* ---------- messages ---------- */
 let minuteAvis=0;
@@ -52,7 +52,7 @@ function dessinerPhoto(x,s=1){const P=place(),h=P.haut*s;x.fillStyle='#e9e2d0';x
       const f=mk(Math.round(W*s),b),y=f.getContext('2d'),g=y.createLinearGradient(0,0,0,b);if(net){y.translate(0,b);y.scale(1,-1);y.drawImage(photo,P.x*s,0,P.w*s,P.h*s);y.setTransform(1,0,0,1,0,0)}
       else{const l=mk(48,1);l.getContext('2d').drawImage(photo,-P.x*u,0,W*u,3,0,0,48,1);y.imageSmoothingQuality='high';y.drawImage(l,0,0,W*s,b)} // un toit touche presque le haut : pas de reflet, une teinte étirée
       g.addColorStop(0,'transparent');g.addColorStop(1,'#000');y.globalCompositeOperation='destination-in';y.fillStyle=g;y.fillRect(0,0,f.width,b);x.drawImage(f,0,h-b)}}
-  x.drawImage(photo,P.x*s,P.y*s,P.w*s,P.h*s)}
+  for(const c of[photo,masques.rempli])if(c)x.drawImage(c,P.x*s,P.y*s,P.w*s,P.h*s)}
 
 /* ---------- postes de calcul ---------- */
 let sansWorker=false,secours=null;
@@ -70,14 +70,14 @@ const DESSIN=['detail','simple','teintes','trait','finesse'];
 function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
   recolors:e.recolors.map(r=>({x:(P.x+r.u*P.w)/W,y:(P.y+r.v*P.h)/H,color:r.color,all:r.all}))}}
 const cadrageCle=P=>[fiche.id,W,H,P.x,P.y,P.w,P.haut].join();
-const cleDessin=(P=place())=>[cadrageCle(P),...DESSIN.map(k=>e[k]),...['erase','texte','fix','detail'].map(k=>masques[k]?.v||0)].join();
+const cleDessin=(P=place())=>[cadrageCle(P),...DESSIN.map(k=>e[k]),...['rempli','texte','fix','detail','paint'].map(k=>masques[k]?.v||0)].join();
 function lire(c,P,s){const t=mk(W*s,H*s),x=cx2(t);x.imageSmoothingEnabled=false;x.drawImage(c,P.x*s,P.y*s,P.w*s,P.h*s);return x.getImageData(0,0,W*s,H*s).data}
 function commande(s,dejaLa,brouillon){ // tout ce qu'il faut à l'atelier ; n'envoie que les couches qui ont changé
-  const P=place(),k=cadrageCle(P)+s,couches={},t=[];
+  const P=place(),k=[cadrageCle(P),s,masques.rempli?.v].join(),couches={},t=[];
   const mettre=(nom,version,faire)=>{if(dejaLa[nom]===version)return;dejaLa[nom]=version;couches[nom]=faire();if(couches[nom])t.push(couches[nom].buffer)};
   mettre('rgb',k,()=>{const c=mk(W*s,H*s),x=cx2(c);dessinerPhoto(x,s);return x.getImageData(0,0,W*s,H*s).data});
-  mettre('sujet',k,()=>photo.sujet&&lire(photo.sujet,P,s));
-  for(const n of MASQUES)mettre(n,masques[n]?k+masques[n].v:'',()=>masques[n]?lire(masques[n],P,s):null);
+  mettre('sujet',k,()=>{if(!photo.sujet)return null;const a=lire(photo.sujet,P,s);if(masques.rempli){const b=lire(masques.rempli,P,s);for(let i=0;i<a.length;i+=4)if(b[i+3]>128)a[i]=0}return a});
+  for(const n of MASQUES)if(n!=='rempli')mettre(n,masques[n]?k+masques[n].v:'',()=>masques[n]?lire(masques[n],P,s):null);
   return[{type:'dessin',W:W*s,H:H*s,couches,haut:P.haut*s,ciel:true,dessin:garderCles(e,DESSIN),brouillon,couleur:couleurs(e.ambiance,P),cle:cleDessin(P)+'x'+s},t]}
 
 let atelier=null,envoyees={},vol=null,aFaire=false,suite=[],numero=0,fait='',minute=0;
@@ -103,7 +103,7 @@ const vues={},cartes={}; // image réduite de chaque ambiance, avec les réglage
 let clePetites='';
 for(const n in AMBIANCES){const b=document.createElement('button'),c=mk(60,80);b.append(c,n);b.dataset.a=n;b.onclick=()=>choisirAmbiance(n);$('ambiances').append(b)}
 function choisirAmbiance(n){if(n===e.ambiance)return;noter('ambiance');e.ambiance=n;montrer();demander()}
-const cleCouleur=()=>fait+JSON.stringify([e.force,e.adj,e.ciel,e.nuages,e.oiseaux,e.graine,e.encre,e.bg!=='photo',e.recolors,masques.mat?.v,masques.paint?.v]);
+const cleCouleur=()=>fait+JSON.stringify([e.force,e.adj,e.ciel,e.nuages,e.oiseaux,e.graine,e.encre,e.bg!=='photo',e.recolors,masques.mat?.v]);
 function petite(c,v,l){const h=Math.round(l*H/W);if(c.width!==l||c.height!==h){c.width=l;c.height=h}composer(c.getContext('2d'),l,h,v,e,fichiers)}
 function poserPetites(){for(const b of $('ambiances').children)if(vues[b.dataset.a])petite(b.firstChild,vues[b.dataset.a],W>H?160:126)}
 function vignettes(){
@@ -132,7 +132,8 @@ for(const id of['ouvrircomparer','agrandir'])$(id).addEventListener('click',()=>
 let image=0;
 function peindre(){if(!image)image=requestAnimationFrame(()=>{image=0;if(!photo)return;if(view.width!==W||view.height!==H){view.width=W;view.height=H}
   if(!vue||origine||cadrage){vx.clearRect(0,0,W,H);dessinerPhoto(vx);return}
-  composer(vx,W,H,vue,e,fichiers,{sel:onglet==='Texte'||onglet==='Décor'?sel:null,boites})})}
+  composer(vx,W,H,vue,e,fichiers,{sel:onglet==='Texte'||onglet==='Décor'?sel:null,boites});
+  if(choix){const P=place();vx.save();vx.globalAlpha=.5;vx.drawImage(choix,P.x,P.y,P.w,P.h);vx.restore()}})}
 let origine=false,cadrage=null;
 {const b=$('origine'),voir=v=>{origine=v;peindre()};b.onpointerdown=x=>{b.setPointerCapture(x.pointerId);voir(true)};b.onpointerup=b.onpointercancel=()=>voir(false);b.onkeydown=x=>{if(x.key===' '||x.key==='Enter')voir(true)};b.onkeyup=b.onblur=()=>voir(false);b.oncontextmenu=x=>x.preventDefault()}
 $('agrandir').onclick=()=>{if(!vue)return;const g=$('grand');g.width=W;g.height=H;composer(g.getContext('2d'),W,H,vue,e,fichiers);$('loupe').hidden=false;const l=$('defile');l.scrollLeft=(l.scrollWidth-l.clientWidth)/2;$('loupe').querySelector('button').focus()};
@@ -142,7 +143,7 @@ let passe=[],futur=[],derniereNote='',quand=0;
 const instant=()=>({e:structuredClone(e),masques});
 function noter(quoi){const t=Date.now();if(quoi===derniereNote&&t-quand<900){quand=t;return}derniereNote=quoi;quand=t;passe.push(instant());if(passe.length>25)passe.shift();futur=[];boutonsHistorique()}
 function boutonsHistorique(){$('annuler').disabled=!passe.length;$('refaire').disabled=!futur.length}
-function voyager(de,vers){if(!de.length)return;vers.push(instant());({e,masques}=de.pop());derniereNote='';mesurer();for(const n of MASQUES)sales.add(n);boutonsHistorique();montrer();peindre();demander()}
+function voyager(de,vers){if(!de.length||gommage)return;choix=propos=null;barreChoix();vers.push(instant());({e,masques}=de.pop());derniereNote='';mesurer();for(const n of MASQUES)sales.add(n);boutonsHistorique();montrer();peindre();demander()}
 $('annuler').onclick=()=>voyager(passe,futur);$('refaire').onclick=()=>voyager(futur,passe);
 
 /* ---------- contrôles ---------- */
@@ -207,32 +208,84 @@ $('policefichier').onchange=async x=>{const f=x.target.files[0];x.target.value='
   try{const p=new FontFace(n,await f.arrayBuffer());await p.load();document.fonts.add(p);$('police').add(new Option(n,n));noter('font');it.font=n;montrer();texteChange();avis('Police ajoutée. Elle sera à rouvrir à la prochaine visite.')}catch{avis('Cette police est illisible.')}};
 
 /* ---------- gestes sur l'image ---------- */
-const AIDE={texte:'Passez sur les mots seulement, sans toucher le bord du panneau. Le fond est reconstitué.',erase:'Efface tout ce que vous couvrez, objet compris.',d1:'Passez sur un panneau, un visage ou une façade à garder précis.',d0:'Passez sur une zone trop chargée pour la calmer.',fill:'Touchez une forme pour lui donner votre couleur.',fillall:'Touchez une couleur pour la changer partout.',m0:'Retire les retouches là où vous passez.'};
-const PINCEAUX={paint:()=>['paint',$('macouleur').value],erase:()=>['erase','#ff5566'],texte:()=>['texte','#ff5566'],d1:()=>['detail','rgb(255,120,0)'],d0:()=>['detail','rgb(0,120,255)'],sub:()=>['fix','rgb(255,0,80)'],back:()=>['fix','rgb(0,0,255)']};
+const AIDE={texte:'Passez sur les mots seulement, sans toucher le bord du panneau. Le fond est reconstitué.',lasso:'Entourez tout l\'objet, large, ombre comprise : un bout oublié le ferait réapparaître. Repassez sur ce qui reste.',erase:'Couvrez tout l\'objet, en débordant un peu, puis touchez Effacer la sélection.',paint:'Couvre complètement ce qui est dessous, écritures comprises, sans déborder de la forme.',d1:'Passez sur un panneau, un visage ou une façade à garder précis.',d0:'Passez sur une zone trop chargée pour la calmer.',fill:'Touchez une forme pour lui donner votre couleur.',fillall:'Touchez une couleur pour la changer partout.',m0:'Remet la photo d\'origine là où vous passez.'};
+const PINCEAUX={paint:()=>['paint',$('macouleur').value],texte:()=>['texte','#ff5566'],d1:()=>['detail','rgb(255,120,0)'],d0:()=>['detail','rgb(0,120,255)'],sub:()=>['fix','rgb(255,0,80)'],back:()=>['fix','rgb(0,0,255)']};
 for(const b of tous('[data-outil]'))b.onclick=()=>prendre(outil===b.dataset.outil?'':b.dataset.outil);
-function prendre(o){outil=o;for(const b of tous('[data-outil]'))b.setAttribute('aria-pressed',b.dataset.outil===o);$('aide').textContent=o?AIDE[o]||'Peignez la zone sur l\'image.':'Choisissez un outil, puis peignez sur l\'image.';view.style.touchAction=o?'none':'';view.style.cursor=o?'crosshair':'';$('rond').hidden=true}
+function prendre(o){outil=o;for(const b of tous('[data-outil]'))b.setAttribute('aria-pressed',b.dataset.outil===o);$('aide').textContent=o?AIDE[o]||'Passez sur la zone dans l\'image.':'Choisissez un outil, puis passez sur l\'image.';view.style.touchAction=o?'none':'';view.style.cursor=o?'crosshair':'';$('rond').hidden=true;if(o!=='lasso'&&o!=='erase')deselectionner()}
 let compteur=1,trace=null,prise=null;const sales=new Set();
-function copie(n){const s=masques[n],k=Math.min(1,1400/Math.max(photo.width,photo.height)),c=mk(Math.round(photo.width*k),Math.round(photo.height*k));if(s)cx2(c).drawImage(s,0,0);c.v=++compteur+Date.now()*1000;masques={...masques,[n]:c};sales.add(n);return c}
+const calque=()=>{const k=Math.min(1,1400/Math.max(photo.width,photo.height));return mk(Math.round(photo.width*k),Math.round(photo.height*k))};
+function copie(n){const s=masques[n],c=calque();if(s)cx2(c).drawImage(s,0,0);c.v=++compteur+Date.now()*1000;masques={...masques,[n]:c};sales.add(n);return c}
 const point=x=>{const r=view.getBoundingClientRect();return[(x.clientX-r.left)*W/r.width,(x.clientY-r.top)*H/r.height]};
 function tamponner(a,b){const P=place();
-  for(const n of trace.noms){const c=masques[n],x=cx2(c),u=p=>[(p[0]-P.x)/P.w*c.width,(p[1]-P.y)/P.h*c.height];x.save();x.lineCap='round';x.lineWidth=$('pinceau').value/50*W*c.width/P.w;x.strokeStyle=trace.style;x.globalCompositeOperation=trace.gomme?'destination-out':'source-over';x.beginPath();x.moveTo(...u(a));const q=u(b);x.lineTo(q[0]+.1,q[1]);x.stroke();x.restore()}
+  for(const c of trace.choix?[choix]:trace.libre?[trace.libre,trace.axe]:trace.noms.map(n=>masques[n])){const x=cx2(c),u=p=>[(p[0]-P.x)/P.w*c.width,(p[1]-P.y)/P.h*c.height];x.save();x.lineCap='round';x.lineWidth=$('pinceau').value/50*W*c.width/P.w*(c===trace.axe?.3:1);x.strokeStyle=trace.style;x.globalCompositeOperation=trace.gomme?'destination-out':'source-over';x.beginPath();x.moveTo(...u(a));const q=u(b);x.lineTo(q[0]+.1,q[1]);x.stroke();x.restore()}
   vx.save();vx.globalAlpha=.45;vx.lineCap='round';vx.lineWidth=$('pinceau').value/50*W;vx.strokeStyle=trace.gomme?'#fff':trace.style;vx.beginPath();vx.moveTo(...a);vx.lineTo(b[0]+.1,b[1]);vx.stroke();vx.restore()}
 view.onpointerdown=x=>{if(!photo||x.button)return;const p=point(x);
   if(onglet==='Retouche'){if(!outil||!vue)return;
     if(outil==='fill'||outil==='fillall'){const P=place();noter('fill');e.recolors.push({u:(p[0]-P.x)/P.w,v:(p[1]-P.y)/P.h,color:$('macouleur').value,all:outil==='fillall'});demander();return}
-    noter('');const gomme=outil==='m0',[n,style]=PINCEAUX[outil]?.()||['mat',`rgb(${outil[1]*40},${outil[1]*40},${outil[1]*40})`];
-    const noms=gomme?MASQUES.filter(m=>masques[m]):[n];if(!noms.length)return;noms.forEach(copie);trace={noms,style,gomme,p};view.setPointerCapture(x.pointerId);clearTimeout(minute);tamponner(p,p);return}
+    if(outil==='lasso'||outil==='erase'){if(gommage)return;propos=null;const neuf=!choix;choix=choix||calque();trace={choix:true,neuf,noms:[],style:'#ff2d55',p,tour:outil==='lasso'?[p]:null};view.setPointerCapture(x.pointerId);if(!trace.tour)tamponner(p,p);return}
+    propos=null;barreChoix();noter('');const gomme=outil==='m0',[n,style]=PINCEAUX[outil]?.()||['mat',`rgb(${outil[1]*40},${outil[1]*40},${outil[1]*40})`];
+    const noms=gomme?MASQUES.filter(m=>masques[m]):[n];if(!noms.length)return;noms.forEach(copie);trace={noms,style,gomme,p,libre:outil==='paint'&&$('rester').getAttribute('aria-pressed')==='true'?calque():null};if(trace.libre)trace.axe=calque();view.setPointerCapture(x.pointerId);clearTimeout(minute);tamponner(p,p);return}
   if(onglet==='Format'){noter('');prise={cadre:true,p,x:e.panx,y:e.pany};view.setPointerCapture(x.pointerId);return}
   const it=[...e.items].reverse().find(i=>{const b=boites[i.id];return b&&Math.abs(p[0]-i.x*W)<Math.max(40,b.w*W/2)&&Math.abs(p[1]-i.y*H)<Math.max(40,b.h*H/2)});
   if(it){sel=it.id;aller(it.type==='text'?'Texte':'Décor');montrer();noter('');prise={it,dx:it.x*W-p[0],dy:it.y*H-p[1]};view.setPointerCapture(x.pointerId)}
   else if(sel){sel=null;montrer();peindre()}};
 view.onpointermove=x=>{const p=point(x);
-  if(onglet==='Retouche'&&outil&&!outil.startsWith('fill')){const r=view.getBoundingClientRect(),d=$('pinceau').value/50*r.width,s=$('rond').style;$('rond').hidden=false;s.left=x.clientX+'px';s.top=x.clientY+'px';s.width=s.height=d+'px'}
-  if(trace){tamponner(trace.p,p);trace.p=p}
+  if(onglet==='Retouche'&&outil&&outil!=='lasso'&&!outil.startsWith('fill')){const r=view.getBoundingClientRect(),d=$('pinceau').value/50*r.width,s=$('rond').style;$('rond').hidden=false;s.left=x.clientX+'px';s.top=x.clientY+'px';s.width=s.height=d+'px'}
+  if(trace?.tour){trace.tour.push(p);vx.save();vx.lineCap='round';vx.lineWidth=5;vx.strokeStyle='#ff2d55';vx.beginPath();vx.moveTo(...trace.p);vx.lineTo(...p);vx.stroke();vx.restore();trace.p=p}
+  else if(trace){tamponner(trace.p,p);trace.p=p}
   else if(prise?.cadre){cadrage={};const P=place(),lim=v=>Math.max(-100,Math.min(100,v));if(Math.abs(P.w-W)>2)e.panx=lim(prise.x+(p[0]-prise.p[0])/Math.abs(P.w-W)*100);if(Math.abs(P.h-H)>2)e.pany=lim(prise.y+(p[1]-prise.p[1])/Math.abs(P.h-H)*100);peindre()}
   else if(prise){prise.it.x=Math.max(0,Math.min(1,(p[0]+prise.dx)/W));prise.it.y=Math.max(0,Math.min(1,(p[1]+prise.dy)/H));peindre()}};
 view.onpointerleave=()=>{$('rond').hidden=true};
-view.onpointerup=view.onpointercancel=()=>{if(trace){trace=null;demander(200)}if(prise){const c=prise.cadre&&cadrage;prise=null;cadrage=null;if(c){vue=null;peindre();demander()}else texteChange()}};
+view.onpointerup=view.onpointercancel=()=>{if(trace?.choix){finirChoix();return}if(trace){if(trace.libre)poserPeinture(trace.libre,trace.axe);trace=null;demander(200)}if(prise){const c=prise.cadre&&cadrage;prise=null;cadrage=null;if(c){vue=null;peindre();demander()}else texteChange()}};
+/* ---------- peinture qui s'arrête au bord de la forme ---------- */
+$('rester').onclick=()=>$('rester').setAttribute('aria-pressed',$('rester').getAttribute('aria-pressed')!=='true');
+function dominante(d,dans){ // teinte la plus présente parmi les points choisis, et combien ils sont
+  const n=new Uint32Array(4096),som=new Float64Array(12288);let total=0;
+  for(let p=0;p<dans.length;p++)if(dans[p]){const o=p*4,k=(d[o]>>4)*256+(d[o+1]>>4)*16+(d[o+2]>>4);n[k]++;total++;for(let i=0;i<3;i++)som[k*3+i]+=d[o+i]}
+  const pres=(k,f)=>{for(let r=-1;r<2;r++)for(let g=-1;g<2;g++)for(let b=-1;b<2;b++){const R=(k>>8)+r,G=(k>>4&15)+g,B=(k&15)+b;if(R>=0&&G>=0&&B>=0&&R<16&&G<16&&B<16)f(R*256+G*16+B)}};
+  let mieux=0,ou=0;for(let k=0;k<4096;k++)if(n[k]){let s=0;pres(k,q=>s+=n[q]);if(s>mieux){mieux=s;ou=k}}
+  const m=[0,0,0];if(mieux)pres(ou,q=>{for(let i=0;i<3;i++)m[i]+=som[q*3+i]/mieux});return{m,total}}
+function poserPeinture(c,axe){ // l'axe du geste dit quelle forme est visée ; le reste du coup de pinceau est écarté, écritures comprises dans la forme
+  const w=c.width,h=c.height,N=w*h,x=cx2(c),im=x.getImageData(0,0,w,h),ax=cx2(axe).getImageData(0,0,w,h).data,t=mk(w,h),y=cx2(t);y.drawImage(photo,0,0,w,h);if(masques.rempli)y.drawImage(masques.rempli,0,0);
+  const d=y.getImageData(0,0,w,h).data,coup=new Uint8Array(N),coeur=new Uint8Array(N);for(let p=0;p<N;p++){coup[p]=im.data[p*4+3]>128?1:0;coeur[p]=ax[p*4+3]>128?1:0}
+  const ecart=(p,m)=>{const o=p*4,l=(d[o]+d[o+1]+d[o+2])/3,lm=(m[0]+m[1]+m[2])/3;let s=((l-lm)*.6)**2;for(let i=0;i<3;i++)s+=(d[o+i]-l-m[i]+lm)**2;return Math.sqrt(s)};
+  const vise=dominante(d,coeur),dehors=dominante(d,coup.map((v,p)=>v&&!coeur[p]&&ecart(p,vise.m)>22?1:0)),a=new Float32Array(N);let garde=0;
+  for(let p=0;p<N;p++)if(coup[p]){const e1=ecart(p,vise.m);if(e1<70&&(!dehors.total||e1<ecart(p,dehors.m))){a[p]=1;garde++}}
+  if(garde>vise.total*.3){ // referme les lettres (dilater puis éroder), ne garde que la forme touchée par l'axe, bouche ses trous, lisse le bord
+    const r=Math.max(2,Math.round(Math.max(w,h)/200)),g=Moteur.flou(a,w,h,r,1).map(v=>v>.12?1:0),q=Moteur.flou(g,w,h,r,1),z=new Uint8Array(N),pile=[];
+    for(let p=0;p<N;p++)z[p]=(q[p]>.85||a[p])&&coup[p]?1:0;
+    const suivre=(depart,val,vers)=>{for(let p=0;p<N;p++)if(depart(p)&&z[p]===val){z[p]=vers;pile.push(p)}while(pile.length){const p=pile.pop(),X=p%w;for(const v of[X?p-1:-1,X<w-1?p+1:-1,p-w,p+w])if(v>=0&&v<N&&z[v]===val){z[v]=vers;pile.push(v)}}};
+    suivre(p=>coeur[p]&&a[p],1,2);for(let p=0;p<N;p++)if(z[p]===1)z[p]=0;suivre(p=>!coup[p],0,3);
+    const l=Moteur.flou(Float32Array.from(z,v=>v===3?0:1),w,h,2,2);for(let p=0;p<N;p++)if(l[p]<.5)im.data[p*4+3]=0;x.putImageData(im,0,0)}
+  cx2(masques.paint).drawImage(c,0,0)}
+
+/* ---------- gomme intelligente ---------- */
+let choix=null,gommage=false,gommeur=null,propos=null; // choix : la zone rouge, en attente de confirmation ; propos : les décors possibles
+function barreChoix(){$('choisi').hidden=!choix&&!propos;$('effacer').textContent=gommage?'Effacement…':choix?'Effacer la sélection':'Autre proposition';$('deselection').textContent=choix?'Recommencer':'Garder'}
+function deselectionner(){choix=null;propos=null;barreChoix();peindre()}
+function proposer(){const{liste,i,trou,avant}=propos;masques={...masques,rempli:avant};const s=copie('rempli'),y=cx2(s),d=y.getImageData(0,0,s.width,s.height),r=liste[i];
+  for(let p=0;p<trou.length;p++)if(trou[p]){for(let k=0;k<3;k++)d.data[p*4+k]=r[p*4+k];d.data[p*4+3]=255}y.putImageData(d,0,0);barreChoix();demander()}
+function finirChoix(){const t=trace.tour,trace0=!trace.neuf;trace=null;
+  if(t){if(t.length<4){if(!trace0)choix=null;barreChoix();peindre();return}const P=place(),x=cx2(choix);x.fillStyle='#ff2d55';x.beginPath();for(const p of t)x.lineTo((p[0]-P.x)/P.w*choix.width,(p[1]-P.y)/P.h*choix.height);x.fill()}
+  barreChoix();peindre()}
+const chargerScript=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error(src+' introuvable'));document.head.append(s)});
+function gommer(m){ // dans un worker si possible, sinon dans la page
+  const ici=async()=>{if(typeof Gomme==='undefined')await chargerScript('gomme.js');return Gomme.effacer(m,chargerScript)};
+  if(sansWorker)return ici();
+  return new Promise((ok,ko)=>{const secourir=()=>{gommeur?.terminate();gommeur=null;ici().then(ok,ko)};
+    try{gommeur=gommeur||new Worker('gomme.js');gommeur.onmessage=r=>{if(r.data.pret)return;if(r.data.erreur){console.warn(r.data.erreur);secourir()}else ok(r.data)};gommeur.onerror=secourir;gommeur.postMessage(m)}catch{secourir()}})}
+async function effacerChoix(){
+  if(!choix||gommage)return;const f=fiche,c=choix,w=c.width,h=c.height,g=mk(w,h),x=cx2(g);
+  for(let i=0;i<12;i++)x.drawImage(c,Math.cos(i*Math.PI/6)*5,Math.sin(i*Math.PI/6)*5);x.drawImage(c,0,0); // déborde un peu, pour emporter le bord de l'objet
+  const a=x.getImageData(0,0,w,h).data,trou=new Uint8Array(w*h);let n=0;for(let p=0;p<w*h;p++)if(a[p*4+3]>60){trou[p]=1;n++}
+  if(!n||n>w*h*.8){deselectionner();avis(n?'La zone est trop grande : il faut garder du décor autour.':'Rien à effacer ici.');return}
+  x.clearRect(0,0,w,h);x.drawImage(photo,0,0,w,h);if(masques.rempli)x.drawImage(masques.rempli,0,0);
+  gommage=true;$('effacer').disabled=$('deselection').disabled=true;barreChoix();occupe('Je reconstitue le décor…');
+  try{const r=await gommer({rgba:x.getImageData(0,0,w,h).data,W:w,H:h,trou});if(fiche!==f)return;
+    noter('');derniereNote='';deselectionner();propos={liste:r.propositions,i:0,trou,avant:masques.rempli};proposer()}
+  catch(q){avis('L\'effacement a échoué : '+q.message)}
+  finally{gommage=false;$('effacer').disabled=$('deselection').disabled=false;barreChoix();if(!vol)occupe('')}}
+$('effacer').onclick=()=>{if(choix)effacerChoix();else if(propos){propos.i=(propos.i+1)%propos.liste.length;proposer()}};$('deselection').onclick=deselectionner;
 $('sansretouche').onclick=()=>{noter('retouches');masques={};e.recolors=[];MASQUES.forEach(n=>sales.add(n));demander()};
 $('mer').onclick=()=>{if(!vue)return;suite.unshift({type:'mer',fait:r=>{noter('mer');const t=mk(r.W,r.H);t.getContext('2d').putImageData(new ImageData(r.mat,r.W,r.H),0,0);const c=copie('mat'),x=cx2(c),P=place(),k=c.width/P.w;x.imageSmoothingEnabled=false;x.drawImage(t,-P.x*k,-P.y*k,W*k,H*k);demander()}});avancer()};
 
@@ -267,14 +320,15 @@ async function ouvrir(id){
   p.fondCiel=c&&Array.from({length:l},(_,i)=>{let y=4;while(y<h&&c[y*l+i])y++;return y/h}); // hauteur de ciel libre, colonne par colonne
   const m={},fi={};for(const n in f.masques){const i=await deFichier(f.masques[n]),k=mk(i.width,i.height);cx2(k).drawImage(i,0,0);k.v=++compteur+Date.now()*1000;m[n]=k}
   for(const n in f.fichiers)fi[n]=await image1(f.fichiers[n]).catch(()=>null);if(jeton!==ouverture)return;
-  const neuve=!f.etat;fiche=f;photo=p;masques=m;fichiers=fi;vue=null;sel=null;passe=[];futur=[];sales.clear();centre=[.5,.5];derniereNote='';
+  const neuve=!f.etat;fiche=f;photo=p;masques=m;fichiers=fi;vue=null;sel=null;choix=propos=null;barreChoix();passe=[];futur=[];sales.clear();centre=[.5,.5];derniereNote='';
   e=completer(f.etat||{...habitudes(),graine:1+f.photo.size%997});mesurer();if(neuve)formatAuto();
   delete document.body.dataset.vide;view.hidden=false;boutonsHistorique();for(const d of $('liste').children)d.firstChild.setAttribute('aria-current',d.dataset.id===id);
   montrer();montrerVersions();peindre();{const b=$('ambiances').querySelector('[aria-pressed=true]');$('ambiances').scrollLeft=b.offsetLeft-$('ambiances').offsetLeft-100}
   if(f.sujet){const i=await deFichier(f.sujet);p.sujet=mk(320,320);cx2(p.sujet).drawImage(i,0,0)}
   else{occupe('Lecture de la photo…');await attendre(60);try{p.sujet=await Sujet.detecter(p);f.sujet=await enBlob(p.sujet,'image/png')}catch{if(jeton===ouverture)avis('Le sujet n\'a pas été repéré. Vous pouvez le peindre dans Retouche.')}}
   if(jeton!==ouverture)return;if(p.sujet)centre=Sujet.centre(p.sujet);for(const it of e.items)if(it.type==='text')police(it).then(peindre);
-  pretADessiner=true;peindre();demander()}
+  pretADessiner=true;peindre();demander();
+  if(m.erase){choix=m.erase;delete m.erase;sales.add('erase');effacerChoix()}} // retouches faites avec l'ancienne gomme
 for(const id of['fichiers','fichiers2'])$(id).onchange=x=>{const l=[...x.target.files];x.target.value='';ajouter(l)};
 $('voirphotos').onclick=()=>$('voirphotos').setAttribute('aria-expanded',document.body.classList.toggle('photos'));
 document.addEventListener('pointerdown',x=>{if(document.body.classList.contains('photos')&&!x.target.closest('#biblio,#voirphotos')){document.body.classList.remove('photos');$('voirphotos').setAttribute('aria-expanded','false')}});
