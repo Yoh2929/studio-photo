@@ -16,5 +16,6 @@ Ajouter un reglage : une valeur dans DEFAUT (app.js) et un controle data-c="nom"
 moteur.js : le dessin « Encre et aplats » (couleurs, lissage, aplats, trait), independant de la page.
 ciel.js : reperage du ciel et ciel d'affiche (degrade, nuages, oiseaux).
 mer.js : reperage de l'eau et mer d'affiche (aplats, vagues, ecume).
+plume.js : trait de plume (axe des traits, courbes lissees, epaisseur constante) ; niveau Dessinateur.
 ort.js, wasm.js et model.js : moteur et modele de detection du sujet (u2netp, onnxruntime-web).
 dessin-rue/ : scripts du dessin de la rue de Plouescat (chemins locaux a adapter).

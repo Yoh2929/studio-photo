@@ -7,18 +7,20 @@ const attendre=ms=>new Promise(r=>setTimeout(r,ms)),nouvelId=()=>Date.now().toSt
 
 /* ---------- état ---------- */
 const NIVEAUX={
- 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7},
- 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7},
- 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7},
- 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9},
- 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7}
+ 'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true},
+ 'Très détaillé':{detail:9,simple:3,teintes:24,trait:1,finesse:7,plume:false},
+ 'Équilibré':{detail:5,simple:4,teintes:22,trait:1,finesse:7,plume:false},
+ 'Épuré':{detail:0,simple:5,teintes:18,trait:1,finesse:7,plume:false},
+ 'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false},
+ 'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false}
 };
-const DEFAUT={...NIVEAUX['Très détaillé'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,
+const DEFAUT={...NIVEAUX['Dessinateur'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,graine:1,mer:false,
   bg:'photo',bg1:'#8cc4cd',bg2:'#f2e9c3',format:'3000x4000',formatChoisi:false,zoom:100,panx:0,pany:0,prolonger:true,frame:'0',fw:4,fc:'#2f6f73',derriere:false,items:[],recolors:[]};
 // ce qu'une nouvelle photo reprend de la précédente
-const HABITUDES=['detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','prolonger','frame','fw','fc','derriere'];
+const HABITUDES=['plume','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','mer','prolonger','frame','fw','fc','derriere'];
 const garderCles=(o,cles)=>structuredClone(Object.fromEntries(cles.filter(k=>k in o).map(k=>[k,o[k]])));
 const habitudes=()=>{try{return JSON.parse(localStorage.getItem('studio-habitudes'))||{}}catch{return{}}};
+const ancien=x=>({plume:false,...x}); // un travail d'avant le trait de plume garde son aspect
 const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.ambiance])o.ambiance='Glaz';return o};
 
 let e=completer(habitudes()),fiche=null,photo=null,centre=[.5,.5],W=1050,H=1400;
@@ -67,7 +69,7 @@ function poste(recevoir){ // un Web Worker, ou la page elle-même si le navigate
       setTimeout(()=>{if(!pret&&!mort){file=file.map(f=>f[0]||f);basculer()}},8000)}catch{basculer()}
   return{envoyer(m,t){if(pret)w.postMessage(m,t);else file.push(sansWorker?m:[m,t])},tuer(){mort=true;w?.terminate()}}}
 
-const DESSIN=['detail','simple','teintes','trait','finesse'];
+const DESSIN=['plume','detail','simple','teintes','trait','finesse'];
 function couleurs(nom,P=place()){const a=AMBIANCES[nom];return{theme:T[a.theme],force:e.force,adj:e.adj,ciel:e.ciel==='auto'?a.ciel:e.ciel,nuages:e.nuages,oiseaux:e.oiseaux,graine:e.graine,mer:e.mer,encre:e.encre||a.encre||ENCRE,detoure:e.bg!=='photo',
   recolors:e.recolors.map(r=>({x:(P.x+r.u*P.w)/W,y:(P.y+r.v*P.h)/H,color:r.color,all:r.all}))}}
 const cadrageCle=P=>[fiche.id,W,H,P.x,P.y,P.w,P.haut].join();
@@ -322,7 +324,7 @@ async function ouvrir(id){
   const m={},fi={};for(const n in f.masques){const i=await deFichier(f.masques[n]),k=mk(i.width,i.height);cx2(k).drawImage(i,0,0);k.v=++compteur+Date.now()*1000;m[n]=k}
   for(const n in f.fichiers)fi[n]=await image1(f.fichiers[n]).catch(()=>null);if(jeton!==ouverture)return;
   const neuve=!f.etat;fiche=f;photo=p;masques=m;fichiers=fi;vue=null;sel=null;choix=propos=null;barreChoix();passe=[];futur=[];sales.clear();centre=[.5,.5];derniereNote='';
-  e=completer(f.etat||{...habitudes(),graine:1+f.photo.size%997});mesurer();if(neuve)formatAuto();
+  e=completer(f.etat?ancien(f.etat):{...habitudes(),graine:1+f.photo.size%997});mesurer();if(neuve)formatAuto();
   delete document.body.dataset.vide;view.hidden=false;boutonsHistorique();for(const d of $('liste').children)d.firstChild.setAttribute('aria-current',d.dataset.id===id);
   montrer();montrerVersions();peindre();{const b=$('ambiances').querySelector('[aria-pressed=true]');$('ambiances').scrollLeft=b.offsetLeft-$('ambiances').offsetLeft-100}
   if(f.sujet){const i=await deFichier(f.sujet);p.sujet=mk(320,320);cx2(p.sujet).drawImage(i,0,0)}
@@ -343,7 +345,7 @@ $('partout').onclick=()=>{const h=garderCles(e,HABITUDES),l=Biblio.liste().filte
 /* ---------- versions ---------- */
 $('garder').onclick=()=>{if(!vue||vol?.type==='dessin'){avis('Attendez la fin du dessin.');return}const c=mk(Math.round(W/2),Math.round(H/2));composer(c.getContext('2d'),c.width,c.height,vue,e,fichiers);
   const n=(fiche.versions||[]).reduce((a,v)=>Math.max(a,v.n||0),0)+1;fiche.versions=[...fiche.versions||[],{n,nom:`${n}, ${e.ambiance}`,etat:structuredClone(e),image:c.toDataURL('image/jpeg',.88)}];montrerVersions();enregistrer();avis('Version gardée. Elle apparaît aussi dans Comparer.')};
-function reprendre(v){noter('version');e=completer(structuredClone(v.etat));mesurer();vue=null;montrer();peindre();demander()}
+function reprendre(v){noter('version');e=completer(ancien(structuredClone(v.etat)));mesurer();vue=null;montrer();peindre();demander()}
 function montrerVersions(){$('versions').replaceChildren(...(fiche.versions||[]).map(v=>{const d=document.createElement('div'),b=document.createElement('button'),i=new Image(),o=document.createElement('button');d.className='photo';i.src=v.image;i.alt='Version '+v.nom;b.title='Reprendre la version '+v.nom;b.append(i);b.onclick=()=>reprendre(v);o.className='oter';o.textContent='×';o.setAttribute('aria-label','Supprimer la version '+v.nom);o.onclick=()=>{const l=fiche.versions;fiche.versions=l.filter(q=>q!==v);montrerVersions();enregistrer();avis('Version supprimée.','Annuler',()=>{fiche.versions=l;montrerVersions();enregistrer()})};d.append(b,o);return d}))}
 
 /* ---------- télécharger ---------- */

@@ -22,6 +22,9 @@ const versRgb=(L,a,b)=>{L/=100;a/=100;b/=100;
 // réveille les couleurs éteintes sans saturer celles qui sont déjà vives
 const vif=(L,a,b)=>{const k=1+.6*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
 
+// un gris reste gris (pas de taches rosées ou verdâtres sur la pierre), une vraie couleur est réveillée
+const calme=(L,a,b)=>{const g=borne((Math.hypot(a,b)-1.5)/5,0,1),k=.45+.55*g+.6*g*Math.exp(-Math.hypot(a,b)/7)*(1-(L/100)**4);return versRgb(L,a*k,b*k)};
+
 /* ---------- flou ---------- */
 function flou(a,W,H,r,n=2){ // flou moyen, n passages
   r=Math.max(1,Math.round(r));const k=1/(2*r+1);let s=a;
@@ -166,14 +169,36 @@ function sansBouts(out,W,H,mini){ // retire les bouts de trait trop courts
 // Second dessin, très fidèle : matière à peine lissée, clarté rangée en paliers doux, trait fin sans contour ajouté (les lettres restent lisibles)
 function detailler(brut,W,H,o,u){
   const N=W*H,fl=courant(brut,W,H,1),c=lisser(brut,W,H,fl,1.6*u+.6,3.5,1),fin=new Uint8ClampedArray(N*3),pas=8;
-  for(let p=0;p<N;p++){const l=c[0][p],q=Math.round(l/pas)*pas,v=q+pas/2*Math.tanh(3*(l-q)/pas),k=vif(l*.35+v*.65,c[1][p],c[2][p]);fin[p*3]=k[0];fin[p*3+1]=k[1];fin[p*3+2]=k[2]}
+  for(let p=0;p<N;p++){const l=c[0][p],q=Math.round(l/pas)*pas,v=q+pas/2*Math.tanh(3*(l-q)/pas),k=o.plume?calme(l*.35+v*.65,c[1][p],c[2][p]):vif(l*.35+v*.65,c[1][p],c[2][p]);fin[p*3]=k[0];fin[p*3+1]=k[1];fin[p*3+2]=k[2]}
   const t=o.trait?encrer(c[0],W,H,fl,(.55+o.trait*.05)*u,o.finesse-1):null;if(t)sansBouts(t,W,H,7*u);
   return{fin,trait:t}}
 
 /* ---------- ensemble ---------- */
+/* ---------- 7. plume ---------- */
+function aplanir(z,c,W,H,rvb,nuance){ // un aplat = une seule couleur, la sienne, sans dégradé ni tache
+  const N=W*H,vu=new Uint8Array(N),pile=new Int32Array(N),clair=new Float32Array(N);
+  for(let s=0;s<N;s++){if(vu[s])continue;const l=z[s],m=[0,0,0];let n=1,i=0;pile[0]=s;vu[s]=1;
+    while(i<n){const p=pile[i++],x=p%W;for(let q=0;q<3;q++)m[q]+=c[q][p];for(let j=0;j<4;j++){const q=j===0?(x?p-1:-1):j===1?(x<W-1?p+1:-1):j===2?p-W:p+W;if(q>=0&&q<N&&!vu[q]&&z[q]===l){vu[q]=1;pile[n++]=q}}}
+    const v=calme(m[0]/n,m[1]/n,m[2]/n);for(let q=0;q<3;q++)v[q]=borne(v[q]-rvb[l][q],-120,120);for(i=0;i<n;i++){clair[pile[i]]=m[0]/n;for(let q=0;q<3;q++)nuance[pile[i]*3+q]=v[q]}}
+  return clair}
+// lettres, visages, petits motifs : là où l'aplat trahit la photo, on revient au dessin fidèle
+function lisible(L,clair,deja,precis,W,H,u){
+  const N=W*H,e=new Float32Array(N),l=flou(L,W,H,2.5*u); // un arrière-plan flou n'a rien à lire : seul le net compte
+  for(let p=0;p<N;p++)e[p]=Math.min(30,Math.abs(L[p]-clair[p]),2.2*Math.abs(L[p]-l[p]));const f=flou(e,W,H,3*u),d=new Float32Array(N),s=12.6-precis*.7;
+  for(let p=0;p<N;p++)d[p]=borne((f[p]-s)/2.5,0,1);const g=flou(d,W,H,3*u);for(let p=0;p<N;p++)d[p]=Math.max(borne(g[p]*2-.3,0,1),deja?deja[p]:0);return d}
+// finesse : quantité de traits ; precis (0-10) : jusqu'où descendre dans la matière
+function plumer(brut,lisse,z,W,H,o,u){
+  const N=W*H,fl=courant(brut,W,H,u),s=lisser(brut,W,H,fl,1.8*u,4,1),e=encrer(s[0],W,H,fl,.75*u,o.finesse);
+  const force=flou(fl.force,W,H,2*u),poids=new Float32Array(N),tri=[];for(let p=0;p<N;p+=61)if(force[p]>.6)tri.push(force[p]);tri.sort((a,b)=>a-b);
+  const f0=Math.min(3.4-o.precis*.2,(tri[tri.length*.6|0]||9)*(.9-o.precis*.04)); // une photo douce (brume, contre-jour) a droit à ses traits aussi
+  const b=contours(lisse,z,W,H,courant(lisse,W,H,2*u),.8*u,(14-o.precis*.5)*Math.min(1,.25+.75*f0/(3.4-o.precis*.2)));
+  for(let p=0;p<N;p++){e[p]=force[p]<f0?0:Math.max(e[p],b[p]);poids[p]=borne((force[p]-f0)/5,0,1)}
+  return Plume.tracer(e,W,H,{poids,mini:(32-o.precis*2)*u,ecart:7*u,lisse:1.4*u,bas:.35,haut:.8})}
+
 // o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité), detail (null ou carte 0-1 : part du dessin fidèle en chaque point)
 function dessiner(rgb,W,H,sub,o){
-  const N=W*H,u=Math.max(W,H)/1400,brut=teintes(rgb,W,H);
+  // à la plume, un fichier deux fois plus grand montre des détails plus fins au lieu des mêmes en plus gros
+  const N=W*H,t0=Math.max(W,H)/1400,u=o.plume&&t0>1?t0**.35:t0,brut=teintes(rgb,W,H);
   const doux=brut.map(a=>flou(a,W,H,1,1)),fl=courant(doux,W,H,2*u);
   let lisse=lisser(doux,W,H,fl,3+o.simple*.6*u,5+o.simple*1.1,2);
   const fonds=flou(brut[0],W,H,3*u),ecart=new Float32Array(N);for(let p=0;p<N;p++)ecart[p]=Math.abs(brut[0][p]-fonds[p]);
@@ -184,8 +209,8 @@ function dessiner(rgb,W,H,sub,o){
   let z=arrondir(etiqueter(lisse,N,pal),W,H,k,Math.max(1,o.simple*.4*u));
   const aire=(20+o.simple**2*11)*u*u;z=miettes(miettes(z,W,H,pal,aire),W,H,pal,aire);
   z=fusionner(z,lisse,W,H,pal,fl.force,2+o.simple*1.5);
-  const fidele=o.detail?detailler(brut,W,H,o,u):null,line=new Uint8Array(N);
-  if(o.trait){const ep=(o.trait<1?.36:.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
+  const fidele=o.detail||o.plume&&o.precis?detailler(brut,W,H,o.plume?{...o,trait:0}:o,u):null,line=new Uint8Array(N);
+  if(o.trait&&!o.plume){const ep=(o.trait<1?.36:.6+o.trait*.16)*u,mini=(34-o.finesse*2.4)*u;
     const fort=courant(lisse,W,H,3*u),gros=encrer(flou(lisse[0],W,H,1,1),W,H,fort,ep*1.35,o.finesse),fin=o.finesse?encrer(doux[0],W,H,fl,ep*.75,o.finesse-2):null;
     const bord=contours(lisse,z,W,H,fort,ep*1.35,24-o.finesse*1.9),t=new Float32Array(N);
     for(let p=0;p<N;p++)t[p]=Math.max(bord[p],gros[p]*.95,fin?fin[p]*.75:0);
@@ -199,6 +224,7 @@ function dessiner(rgb,W,H,sub,o){
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
     const c=vif(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  return{lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
+  let traits=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);o.detail=lisible(brut[0],clair,o.detail,o.precis,W,H,u);if(o.trait)traits=plumer(brut,lisse,z,W,H,o,u)}
+  return{traits,lab,pal:[...rvb,...rvb],nf:k,line,nuance,detail:o.detail,fin:fidele&&fidele.fin}}
 return{dessiner,flou,versOk}
 })();
