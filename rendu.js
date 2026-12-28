@@ -29,7 +29,7 @@ const AMBIANCES={
  'Bleu du soir':{theme:'Douce et rosée',ciel:'bleu'},
  'Grand bleu':{theme:'Affiche douce',ciel:'pur',titre:'#ffffff'},
  'Couleurs photo':{theme:'Affiche rétro',ciel:'teintes',encre:'#3a3234'},
- 'Naturel':{theme:'Naturel',ciel:'teintes',encre:'#3a3234'},
+ 'Naturel':{theme:'Naturel',ciel:'photo',encre:'#3a3234'},
  'Bande dessinée':{theme:'Bande dessinée',ciel:'vif',encre:'#1d1a22'},
  'Pastel':{theme:'Pastel',ciel:'pastel'},
  'Bretagne':{theme:'Bretagne',ciel:'large',encre:'#1f3550'},

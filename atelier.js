@@ -101,7 +101,7 @@ function dessiner(o,haut,ciel){
   if(o.ombres)ouvrirOmbres(rgb,soir?soir.ciel:c&&c.masque,soir?soir.eau:eau,r);
   const masque=c&&c.masque&&(soir?soir.ciel:c.masque),mc=o.epure&&masque&&agrandir(masque,r),me=o.epure&&(soir?soir.eau:eau),cher=o.epure?precieux(sub,rgb,mc,me&&agrandir(me,r)):null;if(cher&&mc)balayer(rgb,cher,mc,o.epure/10);
   art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,riche:!!o.riche,objets:L.objets?Uint8Array.from({length:N},(_,p)=>L.objets[p*4]):null,plume:o.plume,tri:o.tri||0,touches:!!o.touches,ajout:Math.floor(haut),loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),epure:(o.epure||0)/10,precieux:cher,precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
-  art.net=o.plume;art.riche=!!o.riche;art.soleil=astre||null;art.decoupe=null;art.aDecouper={r,brut,fixe:fix,trait:o.plume?o.trait:0};
+  art.net=o.plume;art.riche=!!o.riche;art.soleil=astre||null;art.haut=haut;art.vrai=null;art.decoupe=null;art.aDecouper={r,brut,fixe:fix,trait:o.plume?o.trait:0};
   if(art.traits){const g=Math.max(W,H)/1400,x=cx2(toile(W,H));x.strokeStyle='#000';Plume.dessiner(x,art.traits,1,(.75+o.trait*.65)*g);const a=x.getImageData(0,0,W,H).data,d=art.detail;for(let p=0;p<N;p++)art.line[p]=Math.max(art.line[p],a[p*4+3]*(d?1-d[p]*.92:1));art.traits=null;
     if(art.contour){x.clearRect(0,0,W,H);Plume.dessiner(x,art.contour,1,(1.5+o.trait*.95)*g);const b=x.getImageData(0,0,W,H).data;for(let p=0;p<N;p++)if(b[p*4+3]>art.line[p])art.line[p]=b[p*4+3];art.contour=null}}
   if(art.touches&&art.touches.length&&art.fin){const x=cx2(toile(W,H));Touche.peindre(x,art.touches,Moteur.calme);const a=x.getImageData(0,0,W,H).data,f=art.fin,D=art.detail; // les touches se posent par-dessus le dessin, sous le trait
@@ -133,6 +133,32 @@ function ouvrirOmbres(rgb,ciel,eau,r){ // la photo garde des maisons et des arbr
 function poserNappe(rgb,masque,bord,k,large){ // ciel ou eau redessinés en formes découpées, fondus au bord dans le reste du dessin
   const n=Moteur.nappe(rgb,W,H,masque,k,large),f=art.fin,d=art.detail;if(!f||!d)return;
   for(let p=0;p<N;p++){const v=bord[p];if(v<=0)continue;const t=v+d[p]*(1-v);for(let i=0;i<3;i++)f[p*3+i]=(n[p*3+i]*v+f[p*3+i]*d[p]*(1-v))/t;d[p]=t}}
+
+/* ---------- le vrai ciel ---------- */
+const vraiCiel=()=>C.ciel==='photo'||C.ciel==='accorde'; // aux couleurs de la photo, ou passé par l'ambiance
+function boucher(f,m,w,h){ // remplit ce qui manque avec les couleurs voisines : de proche en proche, à des échelles de plus en plus larges
+  if(w<3||h<3){let s=[0,0,0],n=0;for(let p=0;p<w*h;p++)if(m[p]>0){n+=m[p];for(let k=0;k<3;k++)s[k]+=f[p*3+k]*m[p]}for(let p=0;p<w*h;p++)for(let k=0;k<3;k++)f[p*3+k]=n?s[k]/n:0;return}
+  const W2=w+1>>1,H2=h+1>>1,g=new Float32Array(W2*H2*3),n=new Float32Array(W2*H2);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x,q=(y>>1)*W2+(x>>1);n[q]+=m[p];for(let k=0;k<3;k++)g[q*3+k]+=f[p*3+k]*m[p]}
+  for(let q=0;q<W2*H2;q++){if(n[q])for(let k=0;k<3;k++)g[q*3+k]/=n[q];n[q]=Math.min(1,n[q])}
+  boucher(g,n,W2,H2);
+  for(let y=0;y<h;y++){const v=Math.max(0,Math.min(H2-1,(y+.5)/2-.5)),j=v|0,b=v-j,J=Math.min(H2-1,j+1);for(let x=0;x<w;x++){const p=y*w+x;if(m[p]>=1)continue;const u=Math.max(0,Math.min(W2-1,(x+.5)/2-.5)),i=u|0,a=u-i,I=Math.min(W2-1,i+1);
+    for(let k=0;k<3;k++){const c=(g[(j*W2+i)*3+k]*(1-a)+g[(j*W2+I)*3+k]*a)*(1-b)+(g[(J*W2+i)*3+k]*(1-a)+g[(J*W2+I)*3+k]*a)*b;f[p*3+k]=f[p*3+k]*m[p]+c*(1-m[p])}}}}
+function lireVraiCiel(){ // le ciel de la photo, continu : ni aplats ni traits. Au-dessus de la photo, ses nuages se fondent dans un ciel dégagé de la même couleur
+  const haut=Math.floor(art.haut||0),k=Math.max(1,Math.max(W,H)/1400),w=Math.round(W/k),h=Math.round((H-haut)/k),f=new Float32Array(w*h*3),m=new Float32Array(w*h),e=Math.max(1,Math.round(5*Math.max(W,H)/1400));
+  const sur=p=>{const x=p%W;return art.ciel[p]&&art.ciel[p-e*W]!==0&&art.ciel[p+e*W]!==0&&(x<e||art.ciel[p-e])&&(x>=W-e||art.ciel[p+e])}; // loin des bords : la terre ne déteint pas
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const X=Math.min(W-1,(x+.5)*k|0),Y=Math.min(H-1,haut+((y+.5)*k|0)),p=Y*W+X;if(sur(p)&&(Y>=haut+2||!haut)){m[y*w+x]=1;for(let i=0;i<3;i++)f[(y*w+x)*3+i]=L.rgb[p*4+i]}}
+  boucher(f,m,w,h);
+  let bas=0;for(let y=0;y<h;y++)for(let x=0;x<w;x+=3)if(m[y*w+x]){bas=y;break}
+  const doux=[0,1,2].map(i=>{const c=new Float32Array(w*h);for(let p=0;p<w*h;p++)c[p]=f[p*3+i];return Moteur.flou(c,w,h,Math.round(w*.15),2)}),o=new Uint8ClampedArray(N*3);
+  const lireF=(x,y,i,src)=>{const u=Math.max(0,Math.min(w-1.001,x)),v=Math.max(0,Math.min(h-1.001,y)),a=u|0,b=v|0,s=u-a,t=v-b,q=b*w+a,g=src?p=>src[p]:p=>f[p*3+i];return(g(q)*(1-s)+g(q+1)*s)*(1-t)+(g(q+w)*(1-s)+g(q+w+1)*s)*t};
+  // tout en haut, la couleur du ciel dégagé : les endroits les plus colorés comptent plus que les nuages gris ou blancs
+  const lot=Math.max(4,Math.round(bas*.6)),clair=[0,0,0];let poids=0;for(let p=0;p<w*lot;p+=3){const q=p*3,e=(Math.max(f[q],f[q+1],f[q+2])-Math.min(f[q],f[q+1],f[q+2])+3)**2;poids+=e;for(let i=0;i<3;i++)clair[i]+=f[q+i]*e}for(let i=0;i<3;i++)clair[i]/=poids;
+  const fondu=haut?Math.min(H*.1/k,bas*.4):0,monte=Math.min(H*.3,haut)/k,lisse=v=>v*v*(3-2*v);
+  for(let y=0;y<H;y++)for(let x=0,p=y*W;x<W;x++,p++){if(!art.ciel[p])continue;const u=(x+.5)/k-.5;
+    if(y>=haut){const v=(y-haut+.5)/k-.5,t=v<fondu?lisse(Math.max(0,v/fondu)):1,z=sur(p);for(let i=0;i<3;i++){const c=z?L.rgb[p*4+i]:lireF(u,v,i);o[p*3+i]=t<1?lireF(u,v,i,doux[i])*(1-t)+c*t:c}}
+    else{const z=lisse(Math.min(1,(haut-y)/k/monte));for(let i=0;i<3;i++){const c=lireF(u,0,i,doux[i]);o[p*3+i]=c+(clair[i]-c)*z}}}
+  art.vrai=o}
 
 /* ---------- détourer (fond remplacé) ---------- */
 // Le sujet est repéré sur une carte de 320 points : son bord est cranté et emporte un peu du fond. Ici chaque point du bord
@@ -201,13 +227,14 @@ function forme(depart,cle){ // forme connexe de même teinte
   while(pile.length){const p=pile.pop(),x=p%W;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<N&&!m[q]&&cle[q]===l){m[q]=1;pile.push(q)}}
   return m}
 function colorer(){
+  if(vraiCiel()&&art.ciel&&!art.vrai)lireVraiCiel();
   if(C.detoure&&art.aDecouper)decouper();const coupe=C.detoure&&art.decoupe,libre=coupe&&new Uint8Array(N);
-  const merDessinee=C.mer??(art.soir&&C.ciel!=='photo'); // au couchant, une eau rose sous un ciel repeint jure : elle suit le ciel
-  soir=art.soir&&!!C.theme.doux&&C.ciel!=='photo'&&merDessinee;const range=soir?art.terre:art.range;
+  const merDessinee=C.mer??(art.soir&&!vraiCiel()); // au couchant, une eau rose sous un ciel repeint jure : elle suit le ciel
+  soir=art.soir&&!!C.theme.doux&&!vraiCiel()&&merDessinee;const range=soir?art.terre:art.range;
   const{sub,lab,pal,nf,line,tone,nuance:nu}=art,th=C.theme,cols=pal.map((c,i)=>teinter(c,i<nf?'sub':'back',range)),g0=Math.max(W,H)/1400;
   const img=new ImageData(W,H),d=img.data,mat=new Uint8Array(N);
   if(L.mat)for(let p=0;p<N;p++)if(L.mat[p*4+3]>128)mat[p]=Math.round(L.mat[p*4]/40);
-  const repeint=C.ciel!=='photo';let bord=null,peint=null;
+  const repeint=!vraiCiel()||!!art.vrai;let bord=null,peint=null;
   if(repeint&&art.ciel)for(let p=0;p<N;p++)if(!mat[p]&&art.ciel[p])mat[p]=1;
   if(merDessinee&&art.eau)for(let p=0;p<N;p++)if(!mat[p]&&art.eau[p])mat[p]=2;
   for(let p=0;p<N;p++)if(mat[p]===6)mat[p]=0;
@@ -217,7 +244,8 @@ function colorer(){
   let bas=1;for(let p=0;p<N;p++)if(mat[p]===1)bas=p/W|0;
   const det=art.fin&&art.detail,tS=det&&table('sub',range),tF=det&&table('back',range),pt=[0,0,0];
   if(repeint&&bas>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(bas=0;bas<H-1&&a<n*.995;bas++)a+=v[bas];
-    const x=cx2(toile(W,H));Ciel.peindre(x,W,H,bas,{teinte:C.ciel==='teintes'&&art.teintes?cielDePhoto():C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine,soleil:C.soleil!==false&&art.soleil});peint=x.getImageData(0,0,W,H).data;
+    if(vraiCiel()){const s=art.vrai,t=C.ciel==='accorde'&&table('back',art.range),c=[0,0,0];peint=new Uint8ClampedArray(N*4);for(let p=0;p<N;p++)if(mat[p]===1&&art.ciel[p]){if(t)t(s[p*3],s[p*3+1],s[p*3+2],c);else for(let k=0;k<3;k++)c[k]=s[p*3+k];for(let k=0;k<3;k++)peint[p*4+k]=c[k]}}
+    else{const x=cx2(toile(W,H));Ciel.peindre(x,W,H,bas,{teinte:C.ciel==='teintes'&&art.teintes?cielDePhoto():C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine,soleil:C.soleil!==false&&art.soleil});peint=x.getImageData(0,0,W,H).data}
     const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bord=flou(f,4*g0,2)}
   for(let p=0;p<N;p++){const o=p*4,m=mat[p];let r,v,b;
     if(m===2&&eau){r=eau.d[o];v=eau.d[o+1];b=eau.d[o+2]}
@@ -247,7 +275,7 @@ function adoucirBords(d){ // sans marches d'escalier : chaque point prend un peu
 function dessinerMer(mat,g){ // l'eau redessinée, avec un liseré d'écume autour de ce qui y trempe
   let haut=H,n=0;const f=new Float32Array(N);for(let p=0;p<N;p++)if(mat[p]===2){n++;f[p]=1;if(p/W<haut)haut=p/W|0}
   if(n<N*.003)return null;
-  const o=art.bleuEau||hex('#6fb6ba'),b=soir?hex(C.theme.mer||'#a4d6d6').map((v,k)=>v*.84+[36,80,92][k]*.16):art.soir&&C.ciel!=='photo'&&!C.theme.ramp?eauDuCiel():teinter(o,'back',art.range),x=cx2(toile(W,H)),ecume='#fbf3dd';Mer.peindre(x,W,H,haut,{graine:C.graine,calme:art.soir,base:b,ecume,encre:C.encre});
+  const o=art.bleuEau||hex('#6fb6ba'),b=soir?hex(C.theme.mer||'#a4d6d6').map((v,k)=>v*.84+[36,80,92][k]*.16):art.soir&&!vraiCiel()&&!C.theme.ramp?eauDuCiel():teinter(o,'back',art.range),x=cx2(toile(W,H)),ecume='#fbf3dd';Mer.peindre(x,W,H,haut,{graine:C.graine,calme:art.soir,base:b,ecume,encre:C.encre});
   const d=x.getImageData(0,0,W,H).data,e=hex(ecume),i=hex(C.encre),obj=new Float32Array(N);for(let p=0;p<N;p++)obj[p]=mat[p]!==2&&mat[p]!==1&&p>=(haut+6*g)*W?1:0;
   const pres=flou(obj,(art.soir?4:9)*g,2),D=H-haut;
   for(let y=haut;y<H;y++)for(let X=0;X<W;X++){const p=y*W+X;if(!f[p]||pres[p]<.02)continue;const t=.25+.9*(y-haut)/D,z=X/g,k=pres[p]-((art.soir?.4:.2)+.09*Math.sin(z*.071+y/g*.05)+.06*Math.sin(z*.19+2)+.03*Math.sin(z*.41))/Math.min(1,.55+t*.6);
@@ -270,7 +298,7 @@ function reduire(k,avecDessin){const w=Math.ceil(W/k),h=Math.ceil(H/k),l={},a=ar
   for(const n in L)if(L[n]&&(!avecDessin||n==='mat'||n==='paint'))l[n]=n==='rgb'?moyenner(L[n],4,k,w,h,Uint8ClampedArray):piquer(L[n],4,k,w,h);
   if(!avecDessin)return{W:w,H:h,L:l,art:null};
   const p=(x,n=1)=>x&&piquer(x,n,k,w,h),m=(x,n,T)=>x&&moyenner(x,n,k,w,h,T);
-  return{W:w,H:h,L:l,art:{decoupe:a.decoupe&&{alpha:p(a.decoupe.alpha),ligne:m(a.decoupe.ligne,1,Uint8Array),sale:p(a.decoupe.sale),pres:p(a.decoupe.pres)},soleil:a.soleil,teintes:a.teintes,soir:a.soir,terre:a.terre,net:a.net,riche:a.riche,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),voile:p(a.voile),reflet:p(a.reflet),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
+  return{W:w,H:h,L:l,art:{decoupe:a.decoupe&&{alpha:p(a.decoupe.alpha),ligne:m(a.decoupe.ligne,1,Uint8Array),sale:p(a.decoupe.sale),pres:p(a.decoupe.pres)},soleil:a.soleil,vrai:p(a.vrai,3),haut:a.haut/k,teintes:a.teintes,soir:a.soir,terre:a.terre,net:a.net,riche:a.riche,nature:a.nature,pal:a.pal,nf:a.nf,range:a.range,sub:p(a.sub),lab:p(a.lab),ciel:p(a.ciel),eau:p(a.eau),voile:p(a.voile),reflet:p(a.reflet),bleuEau:a.bleuEau,tone:p(a.tone),detail:p(a.detail),line:m(a.line,1,Uint8Array),nuance:m(a.nuance,3,Int8Array),fin:m(a.fin,3,Uint8ClampedArray)}}}
 
 /* ---------- propositions de bord de mer ---------- */
 function mer(){ // horizon = plus forte rupture horizontale ; sombre sous l'horizon = rochers
@@ -291,7 +319,7 @@ function traiter(m,rendre){
       if(m.brouillon){const c={W,H,L,art:null};entrer(reduire(2,false));dessiner(m.dessin,m.haut/2,m.ciel);rendre({id:m.id,etape:'brouillon',...colorer()});entrer(c)}
       dessiner(m.dessin,m.haut,m.ciel);cle=m.cle}
     plein=contexte();reduits={};rendre({id:m.id,etape:'final',...colorer()})}
-  else if(m.type==='couleur'){const k=m.reduire||1;entrer(plein);if(C.detoure&&art.aDecouper){decouper();reduits={}}if(k>1){reduits[k]=reduits[k]||reduire(k,true);entrer(reduits[k])}rendre({id:m.id,etape:'final',...colorer()});entrer(plein)}
+  else if(m.type==='couleur'){const k=m.reduire||1;entrer(plein);if(C.detoure&&art.aDecouper){decouper();reduits={}}if(vraiCiel()&&art.ciel&&!art.vrai){lireVraiCiel();reduits={}}if(k>1){reduits[k]=reduits[k]||reduire(k,true);entrer(reduits[k])}rendre({id:m.id,etape:'final',...colorer()});entrer(plein)}
   else if(m.type==='mer'){entrer(plein);rendre({id:m.id,etape:'final',...mer()})}}
 return{traiter}
 })();

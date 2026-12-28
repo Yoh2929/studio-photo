@@ -26,6 +26,7 @@ reperage.js, objets-regard.js et objets-contour.js : reperage des objets. Reseau
 paysage.js et paysage-modele.js : reconnait le ciel, l'eau et ce qui doit rester precis (batiments, bateaux, personnes, panneaux). Reseau DeepLab v3 MobileNetV2 entraine sur ADE20K (TensorFlow, licence Apache 2.0), converti en ONNX demi-precision ; une lecture par photo, gardee dans la bibliotheque.
 epure (moteur.js, precieux() dans atelier.js) : « Eliminer le superflu », simplifie arbres, rochers et sol, garde precis ce que paysage.js a reconnu.
 decouper() (atelier.js) : silhouette nette du sujet quand le fond est remplace.
+lireVraiCiel() (atelier.js) : ciel de la photo garde tel quel, prolonge au-dessus de la photo (choix « photo » et « accorde »).
 decors.js : les formes du decor. Ajouter une forme : une ligne dans Decors.D.
 toucher (app.js, reperage.js) : toucher un objet de la photo pour le selectionner, puis l'effacer.
 ort.js, wasm.js et model.js : moteur et modele de detection du sujet (u2netp, onnxruntime-web).
