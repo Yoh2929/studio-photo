@@ -4,22 +4,33 @@ const Ciel=(()=>{
 const borne=(v,a,b)=>v<a?a:v>b?b:v,alea=g=>()=>(g=g*16807%2147483647)/2147483647;
 
 /* ---------- repérer ---------- */
+function reduireCanal(l,W,H,k){ // une carte de la lecture du paysage, ramenée à 320 points de large, de 0 à 1
+  const w=320,s=W/w,h=Math.round(H/s),o=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)o[y*w+x]=l[(Math.min(H-1,(y+.5)*s|0)*W+Math.min(W-1,(x+.5)*s|0))*4+k]/255;return o}
+function deLecture(lu,m,w,h){ // garde les zones dont le cœur est sûr. Renvoie la largeur de ciel en haut de l'image
+  const n=w*h,vu=new Uint8Array(n);for(let s=0;s<n;s++){if(vu[s]||lu[s]<=.5)continue;const t=[s];vu[s]=1;let sur=0;
+    for(let i=0;i<t.length;i++){const p=t[i],x=p%w;if(lu[p]>.85)sur++;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&!vu[q]&&lu[q]>.5){vu[q]=1;t.push(q)}}
+    if(sur>t.length*.45&&t.length>n*.0004)for(const p of t)m[p]=1}
+  let c=0;for(let x=0;x<w;x++)c+=m[x];return c}
 // Renvoie un masque (1 = ciel) ou null si la photo n'en montre pas clairement.
-function reperer(rgb,W,H){
+// lieux : lecture du paysage (canal 0 = ciel, 0 à 255), à la taille W x H ; sans elle, seules les couleurs décident
+function reperer(rgb,W,H,lieux){
+  const lu=lieux&&reduireCanal(lieux,W,H,0);
   const w=320,s=W/w,h=Math.round(H/s),n=w*h,L=new Float32Array(n),A=new Float32Array(n),B=new Float32Array(n);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){ // réduction par moyenne
     let r=0,g=0,b=0,c=0;const x1=Math.min(W,(x+1)*s),y1=Math.min(H,(y+1)*s);for(let Y=y*s|0;Y<y1;Y+=2)for(let X=x*s|0;X<x1;X+=2){const o=(Y*W+X)*4;r+=rgb[o];g+=rgb[o+1];b+=rgb[o+2];c++}
     const k=Moteur.versOk(r/c,g/c,b/c),p=y*w+x;L[p]=k[0];A[p]=k[1];B[p]=k[2]}
   const l2=Moteur.flou(L,w,h,1,1),a2=Moteur.flou(A,w,h,1,1),b2=Moteur.flou(B,w,h,1,1);
   const grain=Moteur.flou(L.map((v,p)=>Math.abs(v-l2[p])),w,h,2,1);
+  const m=new Uint8Array(n),hors=[null,null,null];let haut=0,seuil=38;const large=lu?4:2;
+  if(lu)haut=deLecture(lu,m,w,h);else{
   // un ciel sombre reste un ciel : le seuil de clarté suit le haut de la photo
-  const haut0=Array.from(l2.subarray(0,w*Math.ceil(h*.06))).sort((a,b)=>a-b),seuil=borne(haut0[haut0.length*.4|0]-14,38,60);
-  const possible=new Uint8Array(n);
+  const haut0=Array.from(l2.subarray(0,w*Math.ceil(h*.06))).sort((a,b)=>a-b);
+  seuil=borne(haut0[haut0.length*.4|0]-14,38,60);const possible=new Uint8Array(n);
   for(let p=0;p<n;p++){const l=l2[p],a=a2[p],b=b2[p],vert=a<-2&&b>0,bleu=b<1.5;
     possible[p]=!vert&&grain[p]<2.6&&(bleu?l>seuil:l>74&&b<13&&a>-1.5)?1:0}
   // ligne d'horizon : le plus long bord droit presque horizontal, sinon le ciel coulerait dans la mer
   const saut=(x,y)=>{const p=y*w+x;return y<3||y>=h-3?0:Math.hypot(l2[p-2*w]-l2[p+2*w],1.5*(a2[p-2*w]-a2[p+2*w]),1.5*(b2[p-2*w]-b2[p+2*w]))*Math.sign(l2[p-2*w]-l2[p+2*w])};
-  const hors=[null,null,null],top=[0,0,0]; // meilleur bord à gauche, au centre, à droite
+  const top=[0,0,0]; // meilleur bord à gauche, au centre, à droite
   for(let y=h*.2|0;y<h*.85;y++)for(let d=-4;d<=4;d+=2){let deb=0,som=0;
     const fin=x=>{const c=x-deb;if(c>=w*.1){const v=som/c*Math.sqrt(c);const z=borne((deb+x)/2/w*3|0,0,2);if(v>top[z]){top[z]=v;hors[z]={y,d,x0:deb,x1:x-1}}}};
     for(let x=0;x<=w;x++){const Y=Math.round(y+d*x/w),v=x<w?saut(x,Y):-1,net=v>1.6&&v>=Math.max(saut(x,Y-3),saut(x,Y+3));if(net){if(!som)deb=x;som+=v}else{if(som)fin(x);som=0}}}
@@ -28,15 +39,18 @@ function reperer(rgb,W,H){
     if(x0<w*.05)x0=0;if(x1>w*.95)x1=w-1;
     for(let x=x0;x<=x1;x++){const Y=Math.round(hor.y+hor.d*x/w);mur[Y*w+x]=1;if(Y+1<h)mur[(Y+1)*w+x]=1}}
   // le ciel est ce qui touche le haut de l'image sans franchir de bord franc vers plus sombre, ni vers plus chaud sans être plus clair (un mur ; un nuage, lui, est plus clair)
-  const m=new Uint8Array(n),pile=[];let haut=0;
+  const pile=[];
   for(let x=0;x<w;x++)if(possible[x]){m[x]=1;pile.push(x);haut++}
   const mural=(p,q)=>{const u=q-4*(q-p);return u>=0&&u<n&&m[u]&&b2[q]-b2[u]>3.5&&l2[q]<l2[u]+5};
   while(pile.length){const p=pile.pop(),x=p%w;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w]){if(q<0||q>=n||m[q]||mur[q]||!possible[q]||l2[p]-l2[q]>7||mural(p,q))continue;m[q]=1;pile.push(q)}}
   // rebouche les petits trous (nuage sombre, grain), garde les vrais objets
   const vu=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(m[s0]||vu[s0])continue;const t=[s0];vu[s0]=1;let bord=false,sombre=0;for(let i=0;i<t.length;i++){const p=t[i],x=p%w;if(l2[p]<seuil-4)sombre++;if(p>=n-w)bord=true;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&!m[q]&&!vu[q]){vu[q]=1;t.push(q)}}
     if(!bord&&t.length<n*.02&&sombre<t.length*.2)for(const p of t)m[p]=1}
+  }
+  const med=(f,y)=>{const v=[];for(let x=0;x<w;x++)if(m[y*w+x])v.push(f[y*w+x]);v.sort((a,b)=>a-b);return v.length?v[v.length*.35|0]:null};
+  if(!lu){
   // un mur clair n'est pas du ciel : on rend les zones plus chaudes et pas plus claires que le ciel de leur rangée, si leur bord est franc
-  const med=(f,y)=>{const v=[];for(let x=0;x<w;x++)if(m[y*w+x])v.push(f[y*w+x]);v.sort((a,b)=>a-b);return v.length?v[v.length*.35|0]:null},suspect=new Uint8Array(n);
+  const suspect=new Uint8Array(n);
   for(let y=0;y<h;y++){const mb=med(b2,y),ml=med(l2,y);if(mb===null)continue;for(let x=0;x<w;x++){const p=y*w+x;if(m[p]&&b2[p]>mb+3.5&&l2[p]<ml+6)suspect[p]=1}}
   const fait=new Uint8Array(n);for(let s0=0;s0<n;s0++){if(!suspect[s0]||fait[s0])continue;const t=[s0];fait[s0]=1;let franc=0,bc=0,mur2=0;
     for(let i=0;i<t.length;i++){const p=t[i],x=p%w;for(const[q,u]of[[x?p-1:-1,x>3?p-4:-1],[x<w-1?p+1:-1,x<w-4?p+4:-1],[p-w,p-4*w],[p+w,p+4*w]]){if(q<0||q>=n)continue;if(suspect[q]){if(!fait[q]){fait[q]=1;t.push(q)}}else if(!m[q])mur2++;else{bc++;if(u>=0&&u<n)franc+=Math.hypot(a2[p]-a2[u],b2[p]-b2[u])}}}
@@ -45,14 +59,15 @@ function reperer(rgb,W,H){
   const ilot=(s0,vu)=>{const t=[s0];vu[s0]=1;for(let i=0;i<t.length;i++){const p=t[i],x=p%w;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&m[q]&&!vu[q]){vu[q]=1;t.push(q)}}return t};
   const lie=new Uint8Array(n);for(let x=0;x<w;x++)if(m[x]&&!lie[x])ilot(x,lie);
   for(let s0=w;s0<n;s0++)if(m[s0]&&!lie[s0]){const t=ilot(s0,lie),b=t.reduce((v,p)=>v+b2[p],0)/t.length,ref=med(b2,Math.min(s0/w|0,h-1));if(b>-3||ref!==null&&b>ref+3)for(const p of t)m[p]=0}
+  }
   let aire=0,couleur=0,bleu=0;for(let p=0;p<n;p++)if(m[p]){aire++;couleur+=Math.hypot(a2[p],b2[p]);if(b2[p]<-1.5)bleu++}
   const info={aire:aire/n,haut:haut/w,couleur:couleur/(aire||1),bleu:bleu/(aire||1),hors};
   // ciel de brume ou de couchant, à peine teinté : il occupe tout le haut de l'image et reste un rien froid, là où un mur gris est neutre ou chaud
   let froid=0;for(let p=0;p<n;p++)if(m[p]&&b2[p]<-.3)froid++;const pale=haut>w*.95&&aire>n*.25&&froid>aire*.2;
-  if(aire<n*.06||haut<w*.4||bleu<aire*.3&&!pale)return{masque:null,info};
+  if(lu?aire<n*.004:aire<n*.06||haut<w*.4||bleu<aire*.3&&!pale)return{masque:null,info};
   // bord précis : dans une bande étroite, chaque pixel rejoint le côté dont il a la couleur
-  const N=W*H,out=new Uint8Array(N),moy=(f,k)=>{const a=new Float32Array(n),c=new Float32Array(n);for(let p=0;p<n;p++)if(m[p]===k){a[p]=f[p];c[p]=1}const u=Moteur.flou(a,w,h,5),v=Moteur.flou(c,w,h,5);return u.map((q,p)=>v[p]>.001?q/v[p]:-999)};
-  const C=[moy(L,1),moy(A,1),moy(B,1)],T=[moy(L,0),moy(A,0),moy(B,0)],dens=Moteur.flou(Float32Array.from(m),w,h,2,1);
+  const N=W*H,out=new Uint8Array(N),moy=(f,k)=>{const a=new Float32Array(n),c=new Float32Array(n);for(let p=0;p<n;p++)if(m[p]===k){a[p]=f[p];c[p]=1}const u=Moteur.flou(a,w,h,3+large),v=Moteur.flou(c,w,h,3+large);return u.map((q,p)=>v[p]>.001?q/v[p]:-999)};
+  const C=[moy(L,1),moy(A,1),moy(B,1)],T=[moy(L,0),moy(A,0),moy(B,0)],dens=Moteur.flou(Float32Array.from(m),w,h,large,1);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x,q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0);
     if(dens[q]>.99){out[p]=1;continue}if(dens[q]<.01)continue;
     const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]),d=F=>(k[0]-F[0][q])**2+2*(k[1]-F[1][q])**2+2*(k[2]-F[2][q])**2;out[p]=d(C)<d(T)?1:0}
@@ -84,12 +99,29 @@ function reperer(rgb,W,H){
   return{masque:out,objet,info}}
 
 /* ---------- peindre ---------- */
+function teintes(rgb,W,H,m){ // les couleurs du ciel de la photo, de haut en bas, puis celle de ses nuages clairs ; null sans ciel
+  const v=[];for(let p=0;p<W*H;p+=7)if(m[p])v.push(p);if(v.length<200)return null;
+  const moy=l=>{const s=[0,0,0];for(const p of l)for(let k=0;k<3;k++)s[k]+=rgb[p*4+k];return s.map(q=>q/l.length)},lum=p=>.3*rgb[p*4]+.59*rgb[p*4+1]+.11*rgb[p*4+2],o=[];
+  // dans chaque bande, la teinte de fond : ni les nuages les plus clairs ni les plus sombres
+  for(let i=0;i<4;i++){const l=v.slice(v.length*i/4|0,v.length*(i+1)/4|0).sort((a,b)=>lum(a)-lum(b));o.push(moy(l.slice(l.length*.3|0,Math.max(1+l.length*.3|0,l.length*.75|0))))}
+  v.sort((a,b)=>lum(a)-lum(b));return[...o,moy(v.slice(v.length*.95|0))]}
+
 const CIELS={
   glaz:{nom:'Glaz',degrade:['#a6d0ba','#bcdabd','#dce5c2','#f5ecc6'],nuage:'#fbeecb',ombre:'rgba(70,95,85,.22)'},
   rose:{nom:'Rose',degrade:['#ecbcbe','#f1cdbf','#f8dfc1','#fbecc9'],nuage:'#fdf0cd',ombre:'rgba(120,75,70,.2)'},
   bleu:{nom:'Bleu du soir',degrade:['#7c98ac','#a3b3bb','#d3cfc0','#f2d8b2'],nuage:'#fbeecb',ombre:'rgba(50,60,80,.25)'},
   azur:{nom:'Bleu ciel',degrade:['#aed3da','#bcdcdd','#d9e2cf','#f3e8c8'],nuage:'#fcefcd',ombre:'rgba(60,85,100,.22)'},
-  pur:{nom:'Bleu pur',degrade:['#8db8e4','#a5d0ef','#c0e3f3','#d9eef0'],nuage:'#ffffff',ombre:null}
+  pur:{nom:'Bleu pur',degrade:['#8db8e4','#a5d0ef','#c0e3f3','#d9eef0'],nuage:'#ffffff',ombre:null},
+  vif:{nom:'Bleu vif',degrade:['#3f97e6','#6cb6f2','#a4d8f8','#e2f3f6'],nuage:'#ffffff',ombre:'rgba(20,50,110,.3)'},
+  pastel:{nom:'Pastel',degrade:['#c9dcea','#dfe2ec','#f3e1e2','#fbeedf'],nuage:'#fffaf0',ombre:'rgba(110,100,130,.16)'},
+  large:{nom:'Large breton',degrade:['#74b0b3','#9fc8bf','#d3d8be','#f3e8cf'],nuage:'#f8f1dc',ombre:'rgba(31,53,80,.25)'},
+  couchant:{nom:'Couchant',degrade:['#7d4d70','#cf6a6c','#f2a56b','#fbdca4'],nuage:'#fbd9a8',ombre:'rgba(70,30,70,.3)'},
+  pop:{nom:'Soleil pop',degrade:['#ff7a1a','#ff9d1c','#ffc81f','#ffec8a'],nuage:'#fff7d6',ombre:'rgba(216,31,111,.45)'},
+  jungle:{nom:'Jungle',degrade:['#7fa053','#adb75c','#dcc371','#f5ecc4'],nuage:'#f8f1d2',ombre:'rgba(19,38,31,.25)'},
+  riso:{nom:'Riso',degrade:['#7f9fe0','#b0b4de','#f3bdb7','#fdf0e2'],nuage:'#fdf3e6',ombre:'rgba(43,87,184,.4)'},
+  neon:{nom:'Nuit néon',degrade:['#100d2c','#34196a','#8a2296','#e2589f'],nuage:'#c23fb0',ombre:'rgba(13,11,36,.45)',oiseau:'#f4f7c5'},
+  sepia:{nom:'Sépia',degrade:['#c2a47e','#d2b995','#e4d1b1','#f5ead4'],nuage:'#faf2e0',ombre:'rgba(46,32,24,.25)'},
+  gris:{nom:'Gris',degrade:['#a9a9a9','#c0c0c0','#d9d9d9','#f1f1f1'],nuage:'#fbfbfb',ombre:'rgba(20,20,20,.28)',oiseau:'#141414'}
 };
 // un nuage découpé dans du papier : long et plat, bosses de tailles très inégales, bouts effilés
 function nuage(x,cx,cy,l,haut,r){
@@ -101,7 +133,7 @@ function nuage(x,cx,cy,l,haut,r){
 function oiseau(x,cx,cy,t,a){x.save();x.translate(cx,cy);x.rotate(a);x.scale(t,t);x.beginPath();x.moveTo(-10,-3);x.quadraticCurveTo(-5,-6,-1,-1);x.quadraticCurveTo(3,-8,10,-7);x.quadraticCurveTo(5,-4,2,2);x.quadraticCurveTo(0,4,-2,2);x.quadraticCurveTo(-5,-2,-10,-3);x.fill();x.restore()}
 // horizon : bas du ciel, en pixels. nuages : 0 à 10. graine : change la disposition
 function peindre(x,w,h,horizon,o){
-  const c=CIELS[o.teinte]||CIELS.glaz,g=x.createLinearGradient(0,0,0,horizon),r=alea(1000+o.graine*7919),u=Math.min(w,h*.9);
+  const c=typeof o.teinte==='object'?o.teinte:CIELS[o.teinte]||CIELS.glaz,g=x.createLinearGradient(0,0,0,horizon),r=alea(1000+o.graine*7919),u=Math.min(w,h*.9);
   c.degrade.forEach((q,i)=>g.addColorStop(i/3,q));x.fillStyle=g;x.fillRect(0,0,w,h);
   x.fillStyle=c.nuage;r();r();
   if(o.nuages){
@@ -113,7 +145,7 @@ function peindre(x,w,h,horizon,o){
     const n=Math.round(o.nuages*1.2);for(let i=0;i<n;i++){const v=(i+.2+r()*.5)/n,cote=(i+(i>>1))%2,Y=horizon*(.01+.84*v),titre=Y>h*.08&&Y<h*.27,l=u*(.17+.26*r())*(1-.2*v);
       const X=titre?(cote?w*(.88+.08*r())+l/2:w*(.12-.08*r())-l/2):cote?w*(1-.42*r()):w*.42*r();nuage(x,X,Y,l,l*(.12+.13*r()),r)}
     x.shadowColor='transparent';x.globalAlpha=1;x.filter='none'}
-  if(o.oiseaux){x.fillStyle='#33343c';const X=w*(.3+r()*.4),Y=horizon*(.62+r()*.08);for(let i=0;i<8;i++){const a=i*2.4,d=u*(.03+.012*i);oiseau(x,X+Math.cos(a)*d*1.3,Y+Math.sin(a)*d*.8,u*(.0006+r()*.0007),(r()-.5)*.7)}}
+  if(o.oiseaux){x.fillStyle=c.oiseau||'#33343c';const X=w*(.3+r()*.4),Y=horizon*(.62+r()*.08);for(let i=0;i<8;i++){const a=i*2.4,d=u*(.03+.012*i);oiseau(x,X+Math.cos(a)*d*1.3,Y+Math.sin(a)*d*.8,u*(.0006+r()*.0007),(r()-.5)*.7)}}
 }
-return{reperer,peindre,oiseau,CIELS}
+return{reperer,teintes,nuage,reduireCanal,deLecture,peindre,oiseau,CIELS}
 })();

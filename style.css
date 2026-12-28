@@ -71,3 +71,5 @@ details{margin-top:22px;border-top:1px solid var(--trait);padding-top:12px}summa
   body[data-vide]{grid-template:56px minmax(0,1fr)/minmax(0,1fr)}body[data-vide] #panneau{display:none}
 }
 @media(prefers-reduced-motion:reduce){#etat i{animation:none;background:var(--vif)}#biblio{transition:none}}
+#decors button{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;line-height:1.2}
+#decors canvas{width:66px;height:66px;background:#bcdabd;border-radius:8px}

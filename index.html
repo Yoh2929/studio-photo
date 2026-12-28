@@ -45,6 +45,7 @@
   <div class="grille deux" id="niveaux"></div>
   <h2>Réglages fins</h2>
   <div class="ligne"><button data-c="plume">Trait de plume</button><button data-c="touches">Feuillages découpés</button><button data-c="riche">Encre riche</button><button data-c="objets">Contours des objets</button><button data-c="ombres">Éclairer les ombres</button></div>
+  <label title="Arbres, rochers et sols en grandes formes ; maisons, bateaux et gens restent précis. Demande le trait de plume.">Éliminer le superflu<input type="range" data-c="epure" min="0" max="10"></label>
   <label>Garder l'essentiel<input type="range" data-c="tri" min="0" max="10"></label>
   <label>Détails de la photo<input type="range" data-c="detail" min="0" max="10"></label>
   <label>Simplifier les formes<input type="range" data-c="simple" min="1" max="10" step=".5"></label>
@@ -72,12 +73,12 @@
   <label>Teinte<input type="range" data-adj="hue" min="-180" max="180"></label>
   <button id="zeroadj">Remettre à zéro</button>
   <h2>Ciel</h2>
-  <label>Couleur du ciel<select data-c="ciel" id="ciel"><option value="auto">Celui de l'ambiance</option><option value="photo">Celui de la photo</option></select></label>
+  <label>Couleur du ciel<select data-c="ciel" id="ciel"><option value="auto">Celui de l'ambiance</option><option value="teintes">Dessiné, aux couleurs de la photo</option><option value="photo">Celui de la photo, tel quel</option></select></label>
   <label>Nuages<input type="range" data-c="nuages" min="0" max="10"></label>
   <div class="ligne"><button data-c="oiseaux">Oiseaux</button><button id="autresnuages">Autres nuages</button></div>
   <h2>Mer</h2>
-  <div class="ligne"><button data-c="mer">Mer dessinée</button></div>
-  <p class="note">Remplace l'eau de la photo par des aplats, des vagues et de l'écume. Si l'eau n'est pas reconnue, peignez-la avec Mer dans Retouche.</p>
+  <label>Eau<select data-c="mer"><option value="auto">Automatique</option><option value="dessin">Dessinée</option><option value="photo">Celle de la photo</option></select></label>
+  <p class="note">Dessinée, l'eau devient des aplats, des vagues et de l'écume. Si l'eau n'est pas reconnue, peignez-la avec Mer dans Retouche.</p>
   <h2>Fond derrière le sujet</h2>
   <label>Fond<select data-c="bg" id="bg"><option value="photo">Celui de la photo</option><option value="uni">Couleur unie</option><option value="degrade">Dégradé</option><option value="rayons">Rayons rétro</option><option value="affiche">Ciel, soleil et nuages</option><option value="vagues">Vagues</option><option value="pois">Pois</option><option value="rayures">Rayures</option><option value="image">Une autre image</option></select></label>
   <div class="ligne"><span>Couleurs</span><input type="color" data-c="bg1" aria-label="Première couleur du fond"><input type="color" data-c="bg2" aria-label="Seconde couleur du fond"></div>
@@ -88,7 +89,7 @@
   <p class="note" id="aide">Choisissez un outil, puis passez sur l'image.</p>
   <label>Taille du pinceau<input type="range" id="pinceau" min="1" max="15" value="4"></label>
   <h2>Effacer</h2>
-  <div class="grille deux"><button data-outil="lasso">Entourer un objet</button><button data-outil="erase">Au pinceau</button><button data-outil="texte">Une écriture</button><button data-outil="m0">Remettre la photo</button></div>
+  <div class="grille deux"><button data-outil="toucher">Toucher un objet</button><button data-outil="lasso">Entourer un objet</button><button data-outil="erase">Au pinceau</button><button data-outil="texte">Une écriture</button><button data-outil="m0">Remettre la photo</button></div>
   <h2>Peindre</h2>
   <div class="ligne"><span>Ma couleur</span><input type="color" id="macouleur" value="#e8793a" aria-label="Ma couleur"></div>
   <div class="grille deux"><button data-outil="paint">Peindre par-dessus</button><button id="rester" aria-pressed="true">Rester dans la forme</button><button data-outil="fill">Recolorer une forme</button><button data-outil="fillall">Recolorer partout</button></div>
@@ -96,7 +97,7 @@
   <div class="grille deux"><button data-outil="d1">Garder les détails</button><button data-outil="d0">Simplifier ici</button></div>
   <details><summary>Matières, ciel et sujet</summary>
   <p class="note">Ces outils n'effacent rien. Ils disent au studio où sont le ciel et le sujet, ou remplacent une zone par une matière dessinée.</p>
-  <div class="grille deux"><button data-outil="m2">Mer</button><button data-outil="m3">Rochers</button><button data-outil="m4">Sable</button><button data-outil="m5">Herbe</button><button data-outil="m1">Ceci est du ciel</button><button data-outil="m6">Pas du ciel</button><button data-outil="sub">Ceci est le sujet</button><button data-outil="back">Ceci est le fond</button></div>
+  <div class="grille deux"><button data-outil="m2">Mer</button><button data-outil="m3">Rochers</button><button data-outil="m4">Sable</button><button data-outil="m5">Herbe</button><button data-outil="m1">Ceci est du ciel</button><button data-outil="m6">Ni ciel ni eau</button><button data-outil="sub">Ceci est le sujet</button><button data-outil="back">Ceci est le fond</button></div>
   <button id="mer">Bord de mer automatique</button>
   </details>
   <button id="sansretouche">Retirer toutes les retouches</button>
@@ -123,6 +124,7 @@
 </section>
 
 <section data-onglet="Décor" hidden>
+  <p class="note">Touchez un dessin pour le poser, puis déplacez-le sur l'image. Ses couleurs suivent l'ambiance.</p>
   <div class="grille" id="decors"></div>
   <label class="fichier">Mon image ou logo<input type="file" id="logofichier" accept="image/*"></label>
   <div data-sel="st">
@@ -130,6 +132,7 @@
   <label>Taille<input type="range" data-i="size" min="3" max="100"></label>
   <label>Inclinaison<input type="range" data-i="rot" min="-180" max="180"></label>
   <div class="ligne"><span>Couleur</span><input type="color" data-i="color" aria-label="Couleur de l'élément"><button id="retourner">Retourner</button><button data-suppr>Supprimer</button></div>
+  <div class="ligne"><button data-i="fond">Derrière le paysage</button></div>
   </div>
 </section>
 
@@ -163,9 +166,11 @@
 <script src="touche.js"></script>
 <script src="gravure.js"></script>
 <script src="objets.js"></script>
+<script src="decors.js"></script>
 <script src="rendu.js"></script>
 <script src="biblio.js"></script>
 <script src="sujet.js"></script>
+<script src="paysage.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

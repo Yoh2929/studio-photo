@@ -256,7 +256,8 @@ function dessiner(rgb,W,H,sub,o){
   lisse=lisser(lisse,W,H,courant(lisse,W,H,2*u),3+o.simple*.5*u,4+o.simple,1);
   // feuillages et mousses : des touches de pinceau, sauf là où l'on a demandé de garder la photo au plus près
   const carte=o.plume&&o.touches?Touche.reperer(brut,W,H,t0,flou,o.ajout||0):null;if(carte&&o.voulu)for(let p=0;p<N;p++)if(o.voulu[p]===1)carte[p]=0;
-  const garde=o.plume&&o.tri?importance(brut,sub,o.voulu,W,H,u):null;let touches=null,encre=brut;
+  const garde=o.plume&&o.tri?importance(brut,sub,o.voulu,W,H,u):null,cher=o.plume&&o.epure?o.precieux:null;
+  if(garde&&cher)for(let p=0;p<N;p++)if(!(o.voulu&&o.voulu[p]>=0))garde[p]=borne(garde[p]*(1-.6*o.epure*(1-cher[p]))+.35*o.epure*cher[p],0,1);let touches=null,encre=brut;
   if(carte&&carte.some(v=>v>.5)){ // dessous, de grandes masses franches ; dessus, les touches
     const g=enMasses(brut,W,H,t0);
     encre=brut.map((v,i)=>v.map((x,p)=>x+(g[i][p]-x)*carte[p])); // l'encre suit le bord des masses, plus le grain de la mousse
@@ -283,7 +284,10 @@ function dessiner(rgb,W,H,sub,o){
   for(let p=0;p<N;p++){const f=borne((1.6-g[p])/1.2,0,1)*.6,q=pal[z[p]],a=q[1]/PC,b=q[2]/PC,m=rvb[z[p]];
     const c=(o.riche?franc:vif)(q[0]+(lisse[0][p]-q[0])*f,a+(lisse[1][p]-a)*.7,b+(lisse[2][p]-b)*.7);for(let i=0;i<3;i++)nuance[p*3+i]=borne(c[i]-m[i],-60,60)}
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
-  let traits=null,contour=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);const ombre=v=>v<40?40-(40-v)*1.8:v;o.detail=lisible(o.riche?brut[0].map(ombre):brut[0],o.riche?clair.map(ombre):clair,o.detail,o.precis+(o.riche?2:0),W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut);
+  let traits=null,contour=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);const ombre=v=>v<40?40-(40-v)*1.8:v;o.detail=lisible(o.riche?brut[0].map(ombre):brut[0],o.riche?clair.map(ombre):clair,o.detail,o.precis+(o.riche?2:0),W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];
+    if(cher)for(let p=0;p<N;p++)o.detail[p]*=1-Math.min(1,o.epure*1.25)*(1-cher[p]); // arbres, rochers, sols : de grandes formes au lieu de la matière
+    if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut);
+    if(cher&&traits)traits=traits.filter(q=>{let l=0,c=0;q.p.forEach(([x,y],i)=>{if(i)l+=Math.hypot(x-q.p[i-1][0],y-q.p[i-1][1]);c+=cher[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))]});return l>(1-c/q.p.length)*o.epure*(210-160*q.f)*u});
     if(net2){const D=o.detail,foison=flou(D,W,H,12*t0);line.set(encreRiche(net2.trait,D,N));
       // un trait court au milieu d'une pierre lisse n'est qu'une griffure ; dans le feuillage, l'encre riche suffit
       const autour=q=>{let s=0;for(const[x,y]of q.p)s+=foison[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))];return s/q.p.length},long=q=>{let s=0;for(let i=1;i<q.p.length;i++)s+=Math.hypot(q.p[i][0]-q.p[i-1][0],q.p[i][1]-q.p[i-1][1]);return s};

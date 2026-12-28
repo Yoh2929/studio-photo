@@ -7,7 +7,19 @@ const meler=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 
 /* ---------- repérer ---------- */
 // ciel : masque du ciel. Renvoie un masque (1 = eau) ou null. L'eau est bleue ou verte, et commence sur une ligne d'horizon droite.
-function reperer(rgb,W,H,ciel){
+// lieux : lecture du paysage (canal 1 = eau). Avec elle, l'eau grise, verte ou à l'ombre est reconnue aussi
+function lire(rgb,W,H,ciel,lieux){
+  const w=320,s=W/w,h=Math.round(H/s),n=w*h,m=new Uint8Array(n),lu=Ciel.reduireCanal(lieux,W,H,1);Ciel.deLecture(lu,m,w,h);let aire=0;for(let p=0;p<n;p++)aire+=m[p];if(aire<n*.015)return null;
+  const K=[0,1,2].map(()=>new Float32Array(n));for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=(Math.min(H-1,(y+.5)*s|0)*W+Math.min(W-1,(x+.5)*s|0))*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]);for(let i=0;i<3;i++)K[i][y*w+x]=k[i]}
+  // la rive est précisée par les couleurs : chaque point de la bande douteuse rejoint le côté auquel il ressemble
+  const moy=(f,k)=>{const a=new Float32Array(n),c=new Float32Array(n);for(let p=0;p<n;p++)if(m[p]===k){a[p]=f[p];c[p]=1}const u=Moteur.flou(a,w,h,7),v=Moteur.flou(c,w,h,7);return u.map((q,p)=>v[p]>.001?q/v[p]:-999)},E=K.map(f=>moy(f,1)),T=K.map(f=>moy(f,0));
+  const dens=Moteur.flou(Float32Array.from(m),w,h,4,1),N=W*H,out=new Uint8Array(N);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x,q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0);if(ciel&&ciel[p]||dens[q]<.01)continue;if(dens[q]>.99){out[p]=1;continue}
+    const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]),d=F=>(k[0]-F[0][q])**2+2*(k[1]-F[1][q])**2+2*(k[2]-F[2][q])**2;out[p]=d(E)<d(T)?1:0}
+  const lis=Moteur.flou(Float32Array.from(out),W,H,2.4*Math.max(W,H)/1400);for(let p=0;p<N;p++)out[p]=lis[p]>.5&&!(ciel&&ciel[p])?1:0;
+  return garderObjets(rgb,W,H,out)}
+function reperer(rgb,W,H,ciel,lieux){
+  if(lieux)return lire(rgb,W,H,ciel,lieux);
   if(!ciel)return null;const w=320,s=W/w,h=Math.round(H/s),n=w*h,L=new Float32Array(n),A=new Float32Array(n),B=new Float32Array(n),m=new Uint8Array(n);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){let r=0,g=0,b=0,c=0;const x1=Math.min(W,(x+1)*s),y1=Math.min(H,(y+1)*s);for(let Y=y*s|0;Y<y1;Y+=2)for(let X=x*s|0;X<x1;X+=2){const o=(Y*W+X)*4;r+=rgb[o];g+=rgb[o+1];b+=rgb[o+2];c++}
     const k=Moteur.versOk(r/c,g/c,b/c),p=y*w+x;L[p]=k[0];A[p]=k[1];B[p]=k[2];m[p]=ciel[Math.min(H-1,(y+.5)*s|0)*W+Math.min(W-1,(x+.5)*s|0)]}
@@ -37,18 +49,18 @@ function reperer(rgb,W,H,ciel){
   const lis=Moteur.flou(Float32Array.from(out),W,H,2.4*Math.max(W,H)/1400);for(let p=0;p<N;p++)out[p]=lis[p]>.45&&!ciel[p]?1:0;
   return garderObjets(rgb,W,H,out)}
 // à contre-jour, le ciel et l'eau complets : bancs de nuages sombres jusqu'à la terre, trouées dans les arbres, eau jusqu'à la rive
-function soir(rgb,W,H,c,refl){
+function soir(rgb,W,H,c,refl,lue){ // lue : l'eau vue par la lecture du paysage
   const N=W*H,g=Math.max(W,H)/1400,ciel=Uint8Array.from(c.masque),K=[0,1,2].map(()=>new Float32Array(N));for(let p=0;p<N;p++){const k=Moteur.versOk(rgb[p*4],rgb[p*4+1],rgb[p*4+2]);K[0][p]=k[0];K[1][p]=k[1];K[2][p]=k[2]}
   const l=Moteur.flou(K[0],W,H,1,1),a=Moteur.flou(K[1],W,H,2*g,1);let haut=H;for(let p=0;p<N;p++)if(refl[p]){haut=p/W|0;break}
   let sc=0,nc=0;const v=[];for(let p=0;p<haut*W;p+=7)if(ciel[p]){sc+=l[p];nc++}else v.push(l[p]);v.sort((x,y)=>x-y);const seuil=(sc/(nc||1)+(v[v.length*.3|0]||0))/2,t=[];
-  for(let p=W;p<haut*W;p++)if(ciel[p]&&!(ciel[p-1]&&ciel[p+1]&&ciel[p+W]&&ciel[p-W]))t.push(p);
+  if(!lue)for(let p=W;p<haut*W;p++)if(ciel[p]&&!(ciel[p-1]&&ciel[p+1]&&ciel[p+W]&&ciel[p-W]))t.push(p);
   while(t.length){const p=t.pop(),x=p%W;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&q<haut*W&&!ciel[q]&&l[q]>seuil&&Math.abs(l[q]-l[p])<3){ciel[q]=1;t.push(q)}}
   // entre les branches, la lueur du couchant : de petites taches de la couleur du ciel voisin
   const pres=Moteur.flou(Float32Array.from(ciel),W,H,26*g,2),proche=K.map(v=>Moteur.flou(v.map((x,p)=>ciel[p]?x:0),W,H,26*g,2)),cand=new Uint8Array(N),vu=new Uint8Array(N);
   for(let p=0;p<haut*W;p++)if(!ciel[p]&&pres[p]>.03&&l[p]>seuil-12&&Math.abs(l[p]-proche[0][p]/pres[p])<26&&Math.hypot(K[1][p]-proche[1][p]/pres[p],K[2][p]-proche[2][p]/pres[p])<7)cand[p]=1;
   for(let s=0;s<haut*W;s++){if(!cand[s]||vu[s])continue;const f=[s];vu[s]=1;for(let i=0;i<f.length;i++){const p=f[i],x=p%W;for(const q of[x?p-1:-1,x<W-1?p+1:-1,p-W,p+W])if(q>=0&&cand[q]&&!vu[q]){vu[q]=1;f.push(q)}}if(f.length<900*g*g)for(const p of f)ciel[p]=1}
   // une ligne claire entre l'eau et la rive, rose comme l'eau, est de l'eau
-  const eau=calmer(rgb,W,H,refl);for(let p=Math.max(0,haut-14*g|0)*W;p<N;p++)if(!eau[p]&&!ciel[p]&&l[p]>38&&K[1][p]>1.2&&a[p]>1)eau[p]=1;
+  const eau=calmer(rgb,W,H,lue?refl.map((v,p)=>v||lue[p]):refl);for(let p=Math.max(0,haut-14*g|0)*W;p<N;p++)if(!eau[p]&&!ciel[p]&&l[p]>38&&K[1][p]>1.2&&a[p]>1)eau[p]=1;
   const fe=Moteur.flou(Float32Array.from(eau),W,H,1.6*g),fc=Moteur.flou(Float32Array.from(ciel),W,H,1.2*g,1);for(let p=0;p<N;p++){ciel[p]=fc[p]>.5?1:0;eau[p]=fe[p]>.5&&!ciel[p]?1:0}
   return{ciel,eau}}
 // l'eau du soir pour la mer dessinée : on rebouche les rides et les algues, on garde ce qui se dresse ou tient à la rive
