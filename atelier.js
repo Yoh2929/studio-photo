@@ -144,19 +144,30 @@ function boucher(f,m,w,h){ // remplit ce qui manque avec les couleurs voisines :
   boucher(g,n,W2,H2);
   for(let y=0;y<h;y++){const v=Math.max(0,Math.min(H2-1,(y+.5)/2-.5)),j=v|0,b=v-j,J=Math.min(H2-1,j+1);for(let x=0;x<w;x++){const p=y*w+x;if(m[p]>=1)continue;const u=Math.max(0,Math.min(W2-1,(x+.5)/2-.5)),i=u|0,a=u-i,I=Math.min(W2-1,i+1);
     for(let k=0;k<3;k++){const c=(g[(j*W2+i)*3+k]*(1-a)+g[(j*W2+I)*3+k]*a)*(1-b)+(g[(J*W2+i)*3+k]*(1-a)+g[(J*W2+I)*3+k]*a)*b;f[p*3+k]=f[p*3+k]*m[p]+c*(1-m[p])}}}}
+// Autour de la terre, une photo compressée laisse des halos : là, on prend un ciel lissé, et seuls les détails francs (rambarde, antenne, branches) restent
+function nettoyerBords(f,m,w,h){
+  const g=Math.max(w,h)/1400,n=w*h,terre=new Float32Array(n);for(let p=0;p<n;p++)terre[p]=1-m[p];
+  const pres=Moteur.flou(terre,w,h,16*g,2),bande=new Float32Array(n),lisser=(src,r)=>[0,1,2].map(i=>{const c=new Float32Array(n);for(let p=0;p<n;p++)c[p]=src[p*3+i];return Moteur.flou(c,w,h,r,2)});
+  for(let p=0;p<n;p++)bande[p]=m[p]?Math.min(1,pres[p]/.06):1;
+  const gros=lisser(f,12*g),objet=new Float32Array(n);for(let p=0;p<n;p++)if(m[p]&&bande[p]>.05&&Math.abs(lumi([gros[0][p],gros[1][p],gros[2][p]],0)-lumi(f,p*3))>10)objet[p]=1;
+  const large=Moteur.flou(objet,w,h,3*g,1),c=Float32Array.from(f),sain=new Float32Array(n);for(let p=0;p<n;p++)sain[p]=m[p]&&large[p]<.02?1:0;
+  boucher(c,sain,w,h);return{bande,net:lisser(c,5*g)}}
 function lireVraiCiel(){ // le ciel de la photo, continu : ni aplats ni traits. Au-dessus de la photo, ses nuages se fondent dans un ciel dégagé de la même couleur
   const haut=Math.floor(art.haut||0),k=Math.max(1,Math.max(W,H)/1400),w=Math.round(W/k),h=Math.round((H-haut)/k),f=new Float32Array(w*h*3),m=new Float32Array(w*h),e=Math.max(1,Math.round(5*Math.max(W,H)/1400));
   const sur=p=>{const x=p%W;return art.ciel[p]&&art.ciel[p-e*W]!==0&&art.ciel[p+e*W]!==0&&(x<e||art.ciel[p-e])&&(x>=W-e||art.ciel[p+e])}; // loin des bords : la terre ne déteint pas
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const X=Math.min(W-1,(x+.5)*k|0),Y=Math.min(H-1,haut+((y+.5)*k|0)),p=Y*W+X;if(sur(p)&&(Y>=haut+2||!haut)){m[y*w+x]=1;for(let i=0;i<3;i++)f[(y*w+x)*3+i]=L.rgb[p*4+i]}}
   boucher(f,m,w,h);
+  const propre=nettoyerBords(f,m,w,h);
   let bas=0;for(let y=0;y<h;y++)for(let x=0;x<w;x+=3)if(m[y*w+x]){bas=y;break}
   const doux=[0,1,2].map(i=>{const c=new Float32Array(w*h);for(let p=0;p<w*h;p++)c[p]=f[p*3+i];return Moteur.flou(c,w,h,Math.round(w*.15),2)}),o=new Uint8ClampedArray(N*3);
   const lireF=(x,y,i,src)=>{const u=Math.max(0,Math.min(w-1.001,x)),v=Math.max(0,Math.min(h-1.001,y)),a=u|0,b=v|0,s=u-a,t=v-b,q=b*w+a,g=src?p=>src[p]:p=>f[p*3+i];return(g(q)*(1-s)+g(q+1)*s)*(1-t)+(g(q+w)*(1-s)+g(q+w+1)*s)*t};
   // tout en haut, la couleur du ciel dégagé : les endroits les plus colorés comptent plus que les nuages gris ou blancs
   const lot=Math.max(4,Math.round(bas*.6)),clair=[0,0,0];let poids=0;for(let p=0;p<w*lot;p+=3){const q=p*3,e=(Math.max(f[q],f[q+1],f[q+2])-Math.min(f[q],f[q+1],f[q+2])+3)**2;poids+=e;for(let i=0;i<3;i++)clair[i]+=f[q+i]*e}for(let i=0;i<3;i++)clair[i]/=poids;
-  const fondu=haut?Math.min(H*.1/k,bas*.4):0,monte=Math.min(H*.3,haut)/k,lisse=v=>v*v*(3-2*v);
+  const fondu=haut?Math.min(H*.1/k,bas*.4):0,monte=Math.min(H*.3,haut)/k,lisse=v=>v*v*(3-2*v),vu=[0,0,0];
   for(let y=0;y<H;y++)for(let x=0,p=y*W;x<W;x++,p++){if(!art.ciel[p])continue;const u=(x+.5)/k-.5;
-    if(y>=haut){const v=(y-haut+.5)/k-.5,t=v<fondu?lisse(Math.max(0,v/fondu)):1,z=sur(p);for(let i=0;i<3;i++){const c=z?L.rgb[p*4+i]:lireF(u,v,i);o[p*3+i]=t<1?lireF(u,v,i,doux[i])*(1-t)+c*t:c}}
+    if(y>=haut){const v=(y-haut+.5)/k-.5,t=v<fondu?lisse(Math.max(0,v/fondu)):1,q=Math.min(h-1,(y-haut)/k|0)*w+Math.min(w-1,x/k|0),b=propre.bande[q];let g=1;
+      if(b>0){const n=[0,1,2].map(i=>lireF(u,v,i,propre.net[i])),e=lumi(n,0)-lumi(L.rgb,p*4);g=Math.max(1-b,lisse(Math.max(0,Math.min(1,e>0?(e-26)/12:(-e-26)/14))));for(let i=0;i<3;i++)vu[i]=n[i]*(1-g)+L.rgb[p*4+i]*g}
+      for(let i=0;i<3;i++){const c=b>0?vu[i]:L.rgb[p*4+i];o[p*3+i]=t<1?lireF(u,v,i,doux[i])*(1-t)+c*t:c}}
     else{const z=lisse(Math.min(1,(haut-y)/k/monte));for(let i=0;i<3;i++){const c=lireF(u,0,i,doux[i]);o[p*3+i]=c+(clair[i]-c)*z}}}
   art.vrai=o}
 
