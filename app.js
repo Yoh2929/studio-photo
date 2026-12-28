@@ -7,6 +7,7 @@ const attendre=ms=>new Promise(r=>setTimeout(r,ms)),nouvelId=()=>Date.now().toSt
 
 /* ---------- état ---------- */
 const NIVEAUX={
+ 'Fidèle à la photo':{detail:10,simple:1,teintes:40,trait:.5,finesse:10,plume:true,tri:3,touches:false,riche:false,objets:false,ombres:true,epure:1},
  'Affiche dessinée':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:false,riche:false,objets:false,ombres:true,epure:6},
  'Grand détail':{detail:9,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:false,riche:true,objets:true,ombres:false,epure:0},
  'Dessinateur':{detail:8,simple:2,teintes:24,trait:1,finesse:8,plume:true,tri:6,touches:true,riche:false,objets:false,ombres:false,epure:0},
@@ -16,12 +17,12 @@ const NIVEAUX={
  'Encre fine':{detail:4,simple:4,teintes:14,trait:.5,finesse:9,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false,epure:0},
  'Sans trait':{detail:0,simple:7,teintes:18,trait:0,finesse:7,plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false,epure:0}
 };
-const DEFAUT={...NIVEAUX['Affiche dessinée'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,soleil:true,graine:1,mer:'auto',
+const DEFAUT={...NIVEAUX['Fidèle à la photo'],ambiance:'Glaz',force:100,grain:10,encre:null,adj:{all:{},sub:{},back:{}},ciel:'auto',nuages:7,oiseaux:true,soleil:true,graine:1,mer:'auto',
   bg:'photo',bg1:'#8cc4cd',bg2:'#f2e9c3',format:'3000x4000',formatChoisi:false,zoom:100,panx:0,pany:0,prolonger:true,frame:'0',fw:4,fc:'#2f6f73',derriere:false,items:[],recolors:[]};
 // ce qu'une nouvelle photo reprend de la précédente
 const HABITUDES=['plume','tri','touches','riche','objets','ombres','epure','detail','simple','teintes','trait','finesse','ambiance','force','grain','encre','adj','ciel','nuages','oiseaux','soleil','prolonger','frame','fw','fc','derriere'];
 const garderCles=(o,cles)=>structuredClone(Object.fromEntries(cles.filter(k=>k in o).map(k=>[k,o[k]])));
-const habitudes=()=>{try{const h=JSON.parse(localStorage.getItem('studio-habitudes'))||{};return'riche'in h?h:{...h,...NIVEAUX['Affiche dessinée']}}catch{return{}}};
+const habitudes=()=>{try{const h=JSON.parse(localStorage.getItem('studio-habitudes'))||{};return'riche'in h?h:{...h,...NIVEAUX['Fidèle à la photo']}}catch{return{}}};
 const ancien=x=>({plume:false,tri:0,touches:false,riche:false,objets:false,ombres:false,epure:0,...x}); // un travail d'avant le trait de plume garde son aspect
 const completer=x=>{const o={...structuredClone(DEFAUT),...x};if(!AMBIANCES[o.ambiance])o.ambiance='Glaz';if(typeof o.mer==='boolean')o.mer=o.mer?'dessin':'photo';return o};
 
@@ -51,7 +52,7 @@ function formatAuto(){ // le support suit la photo tant qu'on n'en a pas choisi 
   if(e.formatChoisi)return;const q=photo.width/photo.height;e.format='3000x4000';mesurer();if(!cadreHaut())e.format=q<.89?'3000x4000':q>1.12?'4000x3000':'2362x2362';mesurer()}
 function dessinerPhoto(x,s=1){const P=place(),h=P.haut*s;x.fillStyle='#e9e2d0';x.fillRect(0,0,W*s,H*s);
   if(h>0){ // ciel prolongé : les teintes du haut de la photo, fondues
-    const u=photo.width/P.w,t=mk(3,1);t.getContext('2d').drawImage(photo,-P.x*u,0,W*u,3,0,0,3,1);x.imageSmoothingQuality='high';x.drawImage(t,-W*s*.25,0,W*s*1.5,h+2);
+    const u=photo.width/P.w,t=mk(1,1);t.getContext('2d').drawImage(photo,-P.x*u,0,W*u,3,0,0,1,1);x.imageSmoothingQuality='high';x.drawImage(t,-W*s*.25,0,W*s*1.5,h+2);
     const n=photo.fondCiel.length,g0=Math.max(0,Math.floor(-P.x/P.w*n)),miroir=Math.min(...photo.fondCiel.slice(g0,Math.ceil((W-P.x)/P.w*n)))*P.h*s*.9,net=miroir>H*s*.05,b=Math.round(Math.min(h,H*s*.14,net?miroir:1e9));
     if(b>2){ // reflet du ciel libre au-dessus du raccord, qui s'efface en montant
       const f=mk(Math.round(W*s),b),y=f.getContext('2d'),g=y.createLinearGradient(0,0,0,b);if(net){y.translate(0,b);y.scale(1,-1);y.drawImage(photo,P.x*s,0,P.w*s,P.h*s);y.setTransform(1,0,0,1,0,0)}
