@@ -239,6 +239,15 @@ function enMasses(c,W,H,t){ // de grandes formes n'ont pas besoin de la pleine t
   return g.map(v=>{const o=new Float32Array(W*H);for(let y=0;y<H;y++){const b=borne((y+.5)/k-.5,0,h-1),j=Math.min(h-2,b|0),e=b-j;for(let x=0;x<W;x++){const a=borne((x+.5)/k-.5,0,w-1),i=Math.min(w-2,a|0),d=a-i,p=j*w+i;
     o[y*W+x]=(v[p]*(1-d)+v[p+1]*d)*(1-e)+(v[p+w]*(1-d)+v[p+w+1]*d)*e}}return o})}
 
+// un bois ou une lande sombres ne deviennent pas une tache noire : leur propre relief revient, en quelques tons plus clairs
+function relief([L,A,B],ecart,clair,fin,o,W,H,u){
+  const N=W*H,base=flou(clair,W,H,3*u),perdu=new Float32Array(N);for(let p=0;p<N;p++)perdu[p]=Math.max(0,ecart[p]-.35*Math.abs(clair[p]-base[p])); // ce que les aplats ont gommé
+  const matiere=flou(perdu,W,H,10*u),noir=flou(clair,W,H,5*u),k=new Float32Array(N),pas=9;let n=0;
+  for(let p=0;p<N;p++){k[p]=o.eau&&o.eau[p]?0:borne((50-noir[p])/14,0,1)*borne((matiere[p]-.7)/1.2,0,1);if(k[p]>.3)n++}
+  if(n<N*.002)return;const part=flou(k,W,H,3*u,1),fond=flou(L,W,H,9*u),doux=flou(L,W,H,.8*u,1);
+  for(let p=0;p<N;p++){const w=part[p];if(w<.02||o.eau&&o.eau[p])continue;const l=doux[p]+(doux[p]-fond[p])*.7*w+7*w,q=Math.round(l/pas)*pas,v=q+pas/2*Math.tanh(3*(l-q)/pas),c=calme(borne(v,0,100),A[p],B[p]),d=o.detail[p],t=Math.max(d,w);
+    for(let i=0;i<3;i++)fin[p*3+i]+=(c[i]-fin[p*3+i])*w;o.detail[p]=t}}
+
 const encreRiche=(t,d,N)=>{const o=new Uint8Array(N);for(let p=0;p<N;p++)o[p]=255*t[p]*borne(d[p]*1.6-.25,0,1);return o};
 // o : teintes (4-40), simple (1-10), trait (0-10 épaisseur), finesse (0-10 quantité), detail (null ou carte 0-1 : part du dessin fidèle en chaque point)
 function dessiner(rgb,W,H,sub,o){
@@ -286,6 +295,7 @@ function dessiner(rgb,W,H,sub,o){
   const lab=new Uint8Array(N);for(let p=0;p<N;p++)lab[p]=z[p]+(sub[p]?0:k);
   let traits=null,contour=null;if(o.plume){const clair=aplanir(z,lisse,W,H,rvb,nuance);const ombre=v=>v<40?40-(40-v)*1.8:v;o.detail=lisible(o.riche?brut[0].map(ombre):brut[0],o.riche?clair.map(ombre):clair,o.detail,o.precis+(o.riche?2:0),W,H,u);if(carte)for(let p=0;p<N;p++)o.detail[p]*=1-carte[p];
     if(cher)for(let p=0;p<N;p++)o.detail[p]*=1-Math.min(1,o.epure*1.25)*(1-cher[p]); // arbres, rochers, sols : de grandes formes au lieu de la matière
+    if(o.ombres&&fidele&&!net2)relief(brut,ecart,clair,fidele.fin,o,W,H,u);
     if(o.trait)traits=plumer(encre,lisse,z,W,H,o,u,garde,sub,carte,t0,brut);
     if(cher&&traits)traits=traits.filter(q=>{let l=0,c=0;q.p.forEach(([x,y],i)=>{if(i)l+=Math.hypot(x-q.p[i-1][0],y-q.p[i-1][1]);c+=cher[Math.min(H-1,Math.max(0,y|0))*W+Math.min(W-1,Math.max(0,x|0))]});return l>(1-c/q.p.length)*o.epure*(210-160*q.f)*u});
     if(net2){const D=o.detail,foison=flou(D,W,H,12*t0);line.set(encreRiche(net2.trait,D,N));
