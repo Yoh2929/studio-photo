@@ -95,12 +95,13 @@ function dessiner(o,haut,ciel){
   for(let p=0;p<N;p++)brut[p]=fix&&fix[p*4+3]>128?(fix[p*4]>128?1:0):suj&&suj[p*4]>110?1:0;
   const sub=etiqueter(brut,3);
   // ciel et mer sont repérés à la taille de l'aperçu : le fichier téléchargé montre exactement ce qu'on a vu
-  const r=ramener(rgb,1400),lieux=L.lieux&&ciel?ramener(L.lieux,1400).rgb:null;if(lieux&&haut>0)lieux.fill(255,0,Math.ceil(haut*r.h/H)*r.w*4); // ciel prolongé au-dessus de la photo
-  const c=ciel?Ciel.reperer(r.rgb,r.w,r.h,lieux):null,bleue=Mer.reperer(r.rgb,r.w,r.h,c&&c.masque),refl=!bleue&&c&&c.masque?Mer.reflet(r.rgb,r.w,r.h,c.masque):null,lue=lieux&&Mer.reperer(r.rgb,r.w,r.h,c&&c.masque,lieux),soir=refl&&Mer.soir(r.rgb,r.w,r.h,c,refl,lue),eau=refl?null:lieux?lue:bleue;
+  const r=ramener(rgb,1400),lieux=L.lieux&&ciel?ramener(L.lieux,1400).rgb:null;if(lieux&&haut>0)for(let j=0,n=Math.ceil(haut*r.h/H)*r.w*4;j<n;j+=4){lieux[j]=255;lieux[j+1]=lieux[j+2]=0} // ciel prolongé au-dessus de la photo
+  const astre=lieux&&Ciel.soleil(r.rgb,r.w,r.h,lieux);if(lieux)Ciel.redresser(r.rgb,r.w,r.h,lieux);
+  const c=ciel?Ciel.reperer(r.rgb,r.w,r.h,lieux,astre):null,bleue=Mer.reperer(r.rgb,r.w,r.h,c&&c.masque),refl=!bleue&&c&&c.masque?Mer.reflet(r.rgb,r.w,r.h,c.masque):null,lue=lieux&&Mer.reperer(r.rgb,r.w,r.h,c&&c.masque,lieux),soir=refl&&Mer.soir(r.rgb,r.w,r.h,c,refl,lue),eau=refl?null:lieux?lue:bleue;
   if(o.ombres)ouvrirOmbres(rgb,soir?soir.ciel:c&&c.masque,soir?soir.eau:eau,r);
   const masque=c&&c.masque&&(soir?soir.ciel:c.masque),mc=o.epure&&masque&&agrandir(masque,r),me=o.epure&&(soir?soir.eau:eau),cher=o.epure?precieux(sub,rgb,mc,me&&agrandir(me,r)):null;if(cher&&mc)balayer(rgb,cher,mc,o.epure/10);
   art={sub,...Moteur.dessiner(rgb,W,H,sub,{teintes:o.teintes,simple:o.simple,trait:o.trait,finesse:o.finesse,riche:!!o.riche,objets:L.objets?Uint8Array.from({length:N},(_,p)=>L.objets[p*4]):null,plume:o.plume,tri:o.tri||0,touches:!!o.touches,ajout:Math.floor(haut),loupe:o.loupe||1,voulu:L.detail&&Float32Array.from({length:N},(_,p)=>L.detail[p*4+3]>128?(L.detail[p*4]>128?1:0):-1),epure:(o.epure||0)/10,precieux:cher,precis:o.detail,detail:carteDetail(o.plume?0:o.detail/10)})};
-  art.net=o.plume;art.riche=!!o.riche;
+  art.net=o.plume;art.riche=!!o.riche;art.soleil=astre||null;
   if(art.traits){const g=Math.max(W,H)/1400,x=cx2(toile(W,H));x.strokeStyle='#000';Plume.dessiner(x,art.traits,1,(.75+o.trait*.65)*g);const a=x.getImageData(0,0,W,H).data,d=art.detail;for(let p=0;p<N;p++)art.line[p]=Math.max(art.line[p],a[p*4+3]*(d?1-d[p]*.92:1));art.traits=null;
     if(art.contour){x.clearRect(0,0,W,H);Plume.dessiner(x,art.contour,1,(1.5+o.trait*.95)*g);const b=x.getImageData(0,0,W,H).data;for(let p=0;p<N;p++)if(b[p*4+3]>art.line[p])art.line[p]=b[p*4+3];art.contour=null}}
   if(art.touches&&art.touches.length&&art.fin){const x=cx2(toile(W,H));Touche.peindre(x,art.touches,Moteur.calme);const a=x.getImageData(0,0,W,H).data,f=art.fin,D=art.detail; // les touches se posent par-dessus le dessin, sous le trait
@@ -190,7 +191,7 @@ function colorer(){
   let bas=1;for(let p=0;p<N;p++)if(mat[p]===1)bas=p/W|0;
   const det=art.fin&&art.detail,tS=det&&table('sub',range),tF=det&&table('back',range),pt=[0,0,0];
   if(repeint&&bas>1){const v=new Uint32Array(H);let n=0,a=0;for(let p=0;p<N;p++)if(mat[p]===1){v[p/W|0]++;n++}for(bas=0;bas<H-1&&a<n*.995;bas++)a+=v[bas];
-    const x=cx2(toile(W,H));Ciel.peindre(x,W,H,bas,{teinte:C.ciel==='teintes'&&art.teintes?cielDePhoto():C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine});peint=x.getImageData(0,0,W,H).data;
+    const x=cx2(toile(W,H));Ciel.peindre(x,W,H,bas,{teinte:C.ciel==='teintes'&&art.teintes?cielDePhoto():C.ciel,nuages:C.nuages,oiseaux:C.oiseaux,graine:C.graine,soleil:C.soleil!==false&&art.soleil});peint=x.getImageData(0,0,W,H).data;
     const f=new Float32Array(N);for(let p=0;p<N;p++)f[p]=mat[p]===1?1:0;bord=flou(f,4*g0,2)}
   for(let p=0;p<N;p++){const o=p*4,m=mat[p];let r,v,b;
     if(m===2&&eau){r=eau.d[o];v=eau.d[o+1];b=eau.d[o+2]}

@@ -11,9 +11,39 @@ function deLecture(lu,m,w,h){ // garde les zones dont le cœur est sûr. Renvoie
     for(let i=0;i<t.length;i++){const p=t[i],x=p%w;if(lu[p]>.85)sur++;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&!vu[q]&&lu[q]>.5){vu[q]=1;t.push(q)}}
     if(sur>t.length*.45&&t.length>n*.0004)for(const p of t)m[p]=1}
   let c=0;for(let x=0;x<w;x++)c+=m[x];return c}
+// L'horizon marin est une ligne droite. Là où la lecture hésite entre ciel et mer de même couleur, on cherche cette ligne :
+// au-dessus c'est du ciel, au-dessous de l'eau. Corrige lieux sur place ; ne fait rien si aucune ligne nette ne se dégage
+function redresser(rgb,W,H,lieux){
+  const w=320,s=W/w,h=Math.round(H/s),R=reduireCanal(lieux,W,H,0),G=reduireCanal(lieux,W,H,1),K=[0,1,2].map(()=>new Float32Array(w*h)),pas=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let r=0,g=0,b=0,c=0;const x1=Math.min(W,(x+1)*s),y1=Math.min(H,(y+1)*s);for(let Y=y*s|0;Y<y1;Y++)for(let X=x*s|0;X<x1;X+=2){const o=(Y*W+X)*4;r+=rgb[o];g+=rgb[o+1];b+=rgb[o+2];c++}
+    const k=Moteur.versOk(r/c,g/c,b/c);for(let i=0;i<3;i++)K[i][y*w+x]=k[i]}
+  // les endroits où la lecture passe du ciel à l'eau disent à peu près où chercher
+  for(let x=0;x<w;x++)for(let y=2;y<h-3;y++)if(R[y*w+x]>.5&&(G[(y+1)*w+x]>.5||G[(y+2)*w+x]>.5||G[(y+3)*w+x]>.5)){pas.push(y);break}
+  if(pas.length<w*.06)return null;pas.sort((a,b)=>a-b);
+  const y0=Math.max(4,pas[pas.length*.1|0]-h*.03),y1=Math.min(h-5,pas[pas.length*.9|0]+h*.03);let top=null;
+  for(let y=y0|0;y<=y1;y++)for(let d=-6;d<=6;d++){let n=0;const v=[0,0,0],u=[];
+    for(let x=0;x<w;x++){const Y=Math.round(y+d*(x/w-.5));if(Y<4||Y>h-5)continue;const p=Y*w+x;if(R[p-2*w]+G[p-2*w]<.6||R[p+2*w]+G[p+2*w]<.6)continue;
+      const e=K.map((f,i)=>((f[p+w]+f[p+2*w])-(f[p-w]+f[p-2*w]))/2*(i?1.5:1));if(Math.abs(e[0])>25)continue;n++;for(let i=0;i<3;i++)v[i]+=e[i];u.push(e)}
+    if(n<w*.25)continue;const m=v.map(q=>q/n),f=Math.hypot(...m);let ok=0;for(const e of u)if(e[0]*m[0]+e[1]*m[1]+e[2]*m[2]>f*f*.35)ok++;const note=f*ok/n;
+    if(!top||note>top.note)top={note,y,d,f,ok:ok/n,n}}
+  if(!top||top.f<2.2||top.ok<.6)return null;
+  for(let x=0;x<W;x++){const Y=(top.y+.5+top.d*(x/W-.5))*s;for(let y=0;y<H;y++){const o=(y*W+x)*4,t=lieux[o]+lieux[o+1];if(y<Y){lieux[o]=t;lieux[o+1]=0}else{lieux[o]=0;lieux[o+1]=t}}}
+  return top}
+// Le soleil dans le cadre : un point très clair, entouré d'une lueur chaude, dans le ciel ou contre lui. Renvoie sa place (0 à 1) ou null.
+// Sa lueur mord sur ce qui est devant : elle est rendue au ciel dans lieux
+function soleil(rgb,W,H,lieux){
+  const w=320,s=W/w,h=Math.round(H/s),n=w*h,R=reduireCanal(lieux,W,H,0),K=[0,1,2].map(()=>new Float32Array(n));
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=(Math.min(H-1,(y+.5)*s|0)*W+Math.min(W-1,(x+.5)*s|0))*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]);for(let i=0;i<3;i++)K[i][y*w+x]=k[i]}
+  const [l,a,b]=K.map(f=>Moteur.flou(f,w,h,2,1)),pres=Moteur.flou(R,w,h,5);let m=-1;for(let p=0;p<n;p++)if(pres[p]>.3&&(m<0||l[p]>l[m]))m=p;
+  if(m<0||l[m]<93||a[m]+b[m]<2)return null;
+  const X=m%w,Y=m/w|0,anneau=r=>{let c=0,L=0,T=0;for(let i=0;i<24;i++){const x=X+r*Math.cos(i*Math.PI/23)|0,y=Y-r*Math.sin(i*Math.PI/23)|0;if(x<0||y<0||x>=w||R[y*w+x]<.5)continue;c++;L+=l[y*w+x];T+=a[y*w+x]+b[y*w+x]}return c>7?[L/c,T/c]:null},u=anneau(9),v=anneau(24);
+  if(!u||!v||l[m]-u[0]<7||l[m]-v[0]<12||u[1]<5)return null;
+  const t=[m],vu=new Uint8Array(n);vu[m]=1;while(t.length){const p=t.pop(),x=p%w,y=p/w|0;for(const q of[x?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<n&&!vu[q]&&l[q]>76&&Math.hypot(q%w-X,(q/w|0)-Y)<26){vu[q]=1;t.push(q)}}
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(vu[Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0)]){const o=(y*W+x)*4;if(lieux[o+1]<128){lieux[o]=255;lieux[o+1]=lieux[o+2]=0}}
+  return{x:(X+.5)/w,y:(Y+.5)/h}}
 // Renvoie un masque (1 = ciel) ou null si la photo n'en montre pas clairement.
 // lieux : lecture du paysage (canal 0 = ciel, 0 à 255), à la taille W x H ; sans elle, seules les couleurs décident
-function reperer(rgb,W,H,lieux){
+function reperer(rgb,W,H,lieux,astre){ // astre : place du soleil, sa lueur n'est pas un objet
   const lu=lieux&&reduireCanal(lieux,W,H,0);
   const w=320,s=W/w,h=Math.round(H/s),n=w*h,L=new Float32Array(n),A=new Float32Array(n),B=new Float32Array(n);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){ // réduction par moyenne
@@ -70,12 +100,12 @@ function reperer(rgb,W,H,lieux){
   const C=[moy(L,1),moy(A,1),moy(B,1)],T=[moy(L,0),moy(A,0),moy(B,0)],dens=Moteur.flou(Float32Array.from(m),w,h,large,1);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x,q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0);
     if(dens[q]>.99){out[p]=1;continue}if(dens[q]<.01)continue;
-    const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]),d=F=>(k[0]-F[0][q])**2+2*(k[1]-F[1][q])**2+2*(k[2]-F[2][q])**2;out[p]=d(C)<d(T)?1:0}
+    const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]),d=F=>(k[0]-F[0][q])**2+2*(k[1]-F[1][q])**2+2*(k[2]-F[2][q])**2;const u=lu?lu[q]:.5;out[p]=d(C)*(1.15-u)<d(T)*(.15+u)?1:0} // une lecture sûre pèse plus que la couleur : la lueur du soleil n'est pas un rocher
   // mâts, drapeaux, fils : ce qui se détache net du ciel et tient à un objet reste
   const e=Math.max(2,Math.round(W/210)),cand=new Uint8Array(N),fil=new Uint8Array(N),LL=new Float32Array(N),BB=new Float32Array(N);
   for(let p=0;p<N;p++)if(out[p]){const o=p*4,k=Moteur.versOk(rgb[o],rgb[o+1],rgb[o+2]);LL[p]=k[0];BB[p]=k[1]+k[2]}
   const rang=[];for(let y=0;y<h;y++){const a=med(a2,y),b=med(b2,y);rang.push(a===null?999:a+b)}
-  for(let y=0;y<H;y++)for(let x=e;x<W-e;x++){const p=y*W+x;if(!out[p])continue;const q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0),g=p-e,d=p+e;
+  for(let y=0;y<H;y++)for(let x=e;x<W-e;x++){const p=y*W+x;if(!out[p]||astre&&LL[p]>70&&Math.hypot(x-astre.x*W,y-astre.y*H)<W*.1)continue;const q=Math.min(h-1,y/s|0)*w+Math.min(w-1,x/s|0),g=p-e,d=p+e;
     const mince=fil[p]=out[g]&&out[d]&&Math.abs(LL[g]-LL[d])<4&&Math.abs(BB[g]-BB[d])<4&&(Math.abs(LL[p]-(LL[g]+LL[d])/2)>9||BB[p]-(BB[g]+BB[d])/2>7);
     const f=x-3*e,j=x+3*e,drapeau=f>=0&&j<W&&out[p-3*e]&&out[p+3*e]&&Math.abs(LL[p-3*e]-LL[p+3*e])<4&&LL[p]-(LL[p-3*e]+LL[p+3*e])/2>9;
     if(mince||drapeau||C[0][q]>-900&&(LL[p]<C[0][q]-13||BB[p]>Math.min(C[1][q]+C[2][q],rang[q/w|0])+(m[q]?6.5:4)&&LL[p]<C[0][q]+(m[q]?10:14)))cand[p]=1}
@@ -115,13 +145,13 @@ const CIELS={
   vif:{nom:'Bleu vif',degrade:['#3f97e6','#6cb6f2','#a4d8f8','#e2f3f6'],nuage:'#ffffff',ombre:'rgba(20,50,110,.3)'},
   pastel:{nom:'Pastel',degrade:['#c9dcea','#dfe2ec','#f3e1e2','#fbeedf'],nuage:'#fffaf0',ombre:'rgba(110,100,130,.16)'},
   large:{nom:'Large breton',degrade:['#74b0b3','#9fc8bf','#d3d8be','#f3e8cf'],nuage:'#f8f1dc',ombre:'rgba(31,53,80,.25)'},
-  couchant:{nom:'Couchant',degrade:['#7d4d70','#cf6a6c','#f2a56b','#fbdca4'],nuage:'#fbd9a8',ombre:'rgba(70,30,70,.3)'},
-  pop:{nom:'Soleil pop',degrade:['#ff7a1a','#ff9d1c','#ffc81f','#ffec8a'],nuage:'#fff7d6',ombre:'rgba(216,31,111,.45)'},
+  couchant:{nom:'Couchant',degrade:['#7d4d70','#cf6a6c','#f2a56b','#fbdca4'],nuage:'#fbd9a8',ombre:'rgba(70,30,70,.3)',soleil:'#fff3cf'},
+  pop:{nom:'Soleil pop',degrade:['#ff7a1a','#ff9d1c','#ffc81f','#ffec8a'],nuage:'#fff7d6',ombre:'rgba(216,31,111,.45)',soleil:'#fffbe6'},
   jungle:{nom:'Jungle',degrade:['#7fa053','#adb75c','#dcc371','#f5ecc4'],nuage:'#f8f1d2',ombre:'rgba(19,38,31,.25)'},
   riso:{nom:'Riso',degrade:['#7f9fe0','#b0b4de','#f3bdb7','#fdf0e2'],nuage:'#fdf3e6',ombre:'rgba(43,87,184,.4)'},
-  neon:{nom:'Nuit néon',degrade:['#100d2c','#34196a','#8a2296','#e2589f'],nuage:'#c23fb0',ombre:'rgba(13,11,36,.45)',oiseau:'#f4f7c5'},
+  neon:{nom:'Nuit néon',degrade:['#100d2c','#34196a','#8a2296','#e2589f'],nuage:'#c23fb0',ombre:'rgba(13,11,36,.45)',oiseau:'#f4f7c5',soleil:'#ffd7ec'},
   sepia:{nom:'Sépia',degrade:['#c2a47e','#d2b995','#e4d1b1','#f5ead4'],nuage:'#faf2e0',ombre:'rgba(46,32,24,.25)'},
-  gris:{nom:'Gris',degrade:['#a9a9a9','#c0c0c0','#d9d9d9','#f1f1f1'],nuage:'#fbfbfb',ombre:'rgba(20,20,20,.28)',oiseau:'#141414'}
+  gris:{nom:'Gris',degrade:['#a9a9a9','#c0c0c0','#d9d9d9','#f1f1f1'],nuage:'#fbfbfb',ombre:'rgba(20,20,20,.28)',oiseau:'#141414',soleil:'#ffffff'}
 };
 // un nuage découpé dans du papier : long et plat, bosses de tailles très inégales, bouts effilés
 function nuage(x,cx,cy,l,haut,r){
@@ -135,6 +165,8 @@ function oiseau(x,cx,cy,t,a){x.save();x.translate(cx,cy);x.rotate(a);x.scale(t,t
 function peindre(x,w,h,horizon,o){
   const c=typeof o.teinte==='object'?o.teinte:CIELS[o.teinte]||CIELS.glaz,g=x.createLinearGradient(0,0,0,horizon),r=alea(1000+o.graine*7919),u=Math.min(w,h*.9);
   c.degrade.forEach((q,i)=>g.addColorStop(i/3,q));x.fillStyle=g;x.fillRect(0,0,w,h);
+  if(o.soleil){const X=o.soleil.x*w,Y=o.soleil.y*h,k=borne(Y/horizon,0,1)*3,i=Math.min(2,k|0),v=[1,3,5].map(j=>{const f=q=>parseInt(c.degrade[q].slice(j,j+2),16);return f(i)+(f(i+1)-f(i))*(k-i)}),clair=.3*v[0]+.59*v[1]+.11*v[2]>195;
+    x.fillStyle=c.soleil||(clair?'#f8b873':'#fff0c4');for(const[r,t]of[[.105,.16],[.078,.22],[.052,1]]){x.globalAlpha=t;x.beginPath();x.arc(X,Y,u*r,0,7);x.fill()}x.globalAlpha=1}
   x.fillStyle=c.nuage;r();r();
   if(o.nuages){
     if(c.ombre){ // grand banc clair posé sur l'horizon
@@ -147,5 +179,5 @@ function peindre(x,w,h,horizon,o){
     x.shadowColor='transparent';x.globalAlpha=1;x.filter='none'}
   if(o.oiseaux){x.fillStyle=c.oiseau||'#33343c';const X=w*(.3+r()*.4),Y=horizon*(.62+r()*.08);for(let i=0;i<8;i++){const a=i*2.4,d=u*(.03+.012*i);oiseau(x,X+Math.cos(a)*d*1.3,Y+Math.sin(a)*d*.8,u*(.0006+r()*.0007),(r()-.5)*.7)}}
 }
-return{reperer,teintes,nuage,reduireCanal,deLecture,peindre,oiseau,CIELS}
+return{reperer,redresser,soleil,teintes,nuage,reduireCanal,deLecture,peindre,oiseau,CIELS}
 })();
